@@ -3,6 +3,27 @@
 #include <cassert>
 
 int main() {
+    Ingredient patty(IngredientType::Patty);
+    assert(patty.GetCookState() == CookState::Raw);
+    assert(!patty.AdvanceCooking(9.9f));
+    assert(patty.GetCookState() == CookState::Raw);
+    assert(patty.AdvanceCooking(0.1f));
+    assert(patty.GetCookState() == CookState::Cooked);
+    BurgerData cookedSnapshot;
+    cookedSnapshot.AddIngredient(patty);
+    // 그릴 밖에서는 시간을 진행시키지 않으므로 값을 그대로 유지한다.
+    assert(patty.GetCookTime() >= 10.0f);
+    assert(!patty.AdvanceCooking(7.9f));
+    assert(patty.AdvanceCooking(0.1f));
+    assert(patty.GetCookState() == CookState::Burnt);
+    assert(cookedSnapshot.GetIngredients()[0].cookState == CookState::Cooked);
+    assert(!patty.AdvanceCooking(-1.0f));
+
+    Ingredient lettuce(IngredientType::Lettuce);
+    assert(!lettuce.GetCookState());
+    assert(!lettuce.AdvanceCooking(100.0f));
+    assert(lettuce.GetCookTime() == 0.0f);
+
     const Recipe recipe{"기본 버거", {IngredientType::Bottom_Bun, IngredientType::Patty,
                                     IngredientType::Ketchup, IngredientType::Top_Bun}, true};
     BurgerData burger;

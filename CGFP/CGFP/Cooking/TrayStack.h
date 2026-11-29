@@ -69,8 +69,8 @@ public:
         return Collider::FromLocalBounds(min, max, GetMatrix());
     }
     const BurgerData& GetBurgerData() const { return burger; }
-    void AddIngredient(const Model& model, IngredientType type, std::optional<CookState> cookState = std::nullopt) {
-        AddLayer(&model, type, nullptr, cookState);
+    void AddIngredient(const Model& model, const Ingredient& ingredient) {
+        AddLayer(&model, ingredient, nullptr);
     }
     bool AddSauce(IngredientType type) {
         auto sauce = std::make_unique<Model>();
@@ -79,7 +79,7 @@ public:
             : "obj/imported/burger-ingredients/MustardPoured.obj";
         if (!sauce->LoadObj(path)) return false;
         const Model* model = sauce.get();
-        AddLayer(model, type, std::move(sauce));
+        AddLayer(model, Ingredient(type), std::move(sauce));
         return true;
     }
     void DrawContents(ShaderManager& shaders, const glm::vec3& camera) const {
@@ -124,8 +124,8 @@ private:
         IngredientType type = IngredientType::Bottom_Bun;
         glm::mat4 localMatrix{1.0f};
     };
-    void AddLayer(const Model* model, IngredientType type, std::unique_ptr<Model> owned,
-                  std::optional<CookState> cookState = std::nullopt) {
+    void AddLayer(const Model* model, const Ingredient& ingredient, std::unique_ptr<Model> owned) {
+        const IngredientType type = ingredient.GetType();
         const glm::vec3 min = model->GetBoundsMin();
         const glm::vec3 max = model->GetBoundsMax();
         float heightScale = 1.0f;
@@ -160,7 +160,7 @@ private:
         // 채소는 다음 재료에 살짝 눌리고, 평면 소스는 높이를 거의 차지하지 않는다.
         stackTop += gap + (sauce ? 0.0f : (max.y - min.y) * heightScale * heightContribution);
         layers.push_back(std::move(layer));
-        burger.AddIngredient(type, cookState);
+        burger.AddIngredient(ingredient);
     }
     std::vector<Layer> layers;
     BurgerData burger;

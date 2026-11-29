@@ -1,5 +1,5 @@
 #pragma once
-#include "Cooking/IngredientTypes.h"
+#include "Cooking/Ingredient.h"
 #include "Order/Recipe.h"
 
 #include <optional>
@@ -19,6 +19,10 @@ public:
         // 조리 상태가 지정되지 않은 패티도 안전하게 생패티로 취급한다.
         ingredients.push_back({type, type == IngredientType::Patty
             ? std::optional<CookState>(cookState.value_or(CookState::Raw)) : std::nullopt});
+    }
+    // 트레이에 올리는 시점의 상태를 복사해 조립 결과를 고정한다.
+    void AddIngredient(const Ingredient& ingredient) {
+        AddIngredient(ingredient.GetType(), ingredient.GetCookState());
     }
 
     const std::vector<BurgerIngredient>& GetIngredients() const { return ingredients; }

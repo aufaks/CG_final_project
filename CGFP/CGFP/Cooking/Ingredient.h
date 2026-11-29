@@ -1,27 +1,33 @@
 #pragma once
 #include "Cooking/IngredientTypes.h"
-#include "Object/InteractableObject.h"
+#include <optional>
 
-// 재료
-class Ingredient : public InteractableObject {
+// 렌더링과 분리된 재료의 종류와 조리 데이터.
+class Ingredient {
 public:
-    IngredientType type = IngredientType::Bottom_Bun;
-    CookState cookState = CookState::Raw;
+    static constexpr float kCookedSeconds = 10.0f;
+    static constexpr float kBurntSeconds = 18.0f;
 
-    void Update(float deltaTime) override {
-        (void)deltaTime;
-        if (type != IngredientType::Patty) return;
-
-        switch (cookState) {
-        case CookState::Raw:
-            color = glm::vec3(0.62f, 0.18f, 0.14f);
-            break;
-        case CookState::Cooked:
-            color = glm::vec3(0.36f, 0.12f, 0.055f);
-            break;
-        case CookState::Burnt:
-            color = glm::vec3(0.055f, 0.045f, 0.035f);
-            break;
-        }
+    explicit Ingredient(IngredientType type = IngredientType::Bottom_Bun) : type(type) {}
+    IngredientType GetType() const { return type; }
+    std::optional<CookState> GetCookState() const {
+        return type == IngredientType::Patty ? std::optional<CookState>(cookState) : std::nullopt;
     }
+    float GetCookTime() const { return cookTime; }
+
+    // 그릴 위에서만 호출한다. 상태가 바뀌면 true를 반환한다.
+    bool AdvanceCooking(float deltaTime) {
+        if (type != IngredientType::Patty || deltaTime <= 0.0f) return false;
+        cookTime += deltaTime;
+        const CookState next = cookTime >= kBurntSeconds ? CookState::Burnt :
+            (cookTime >= kCookedSeconds ? CookState::Cooked : CookState::Raw);
+        if (next == cookState) return false;
+        cookState = next;
+        return true;
+    }
+
+private:
+    IngredientType type;
+    float cookTime = 0.0f;
+    CookState cookState = CookState::Raw;
 };
