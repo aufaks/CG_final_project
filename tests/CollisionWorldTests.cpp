@@ -1,0 +1,58 @@
+#include "Object/CollisionWorld.h"
+#include "Scene/KrustyKrabLayout.h"
+
+#include <cassert>
+#include <cmath>
+
+int main() {
+    CollisionWorld world;
+    world.Add(Collider(glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(1.0f, 2.0f, 1.0f)));
+    constexpr float radius = 0.2f;
+    constexpr float height = 1.0f;
+
+    // 카메라만 벽 앞에서 멈추며, 멀리 있으면 원래 위치와 절단 거리를 유지한다.
+    const glm::vec3 eye(-0.2f, 1.0f, 0.5f);
+    const glm::vec3 clipped = world.ClipCamera(eye, glm::vec3(0.1f, 1.0f, 0.5f));
+    assert(clipped.x < 0.0f && clipped.x > -0.03f);
+    assert(world.CameraNearPlane(clipped, 0.21f, 55.0f, 16.0f / 9.0f) < 0.015f);
+    assert(world.ClipCamera(eye, glm::vec3(-0.5f, 1.0f, 0.5f)).x == -0.5f);
+    assert(std::abs(world.CameraNearPlane(glm::vec3(-1, 1, 0.5f), 0.21f, 55.0f, 16.0f / 9.0f) - 0.21f) < 0.001f);
+
+    // 한 프레임 이동이 벽을 통째로 넘어가더라도 앞에서 멈춘다.
+    glm::vec3 blocked = world.Move(glm::vec3(-1, 0, 0.5f), glm::vec3(4, 0, 0), radius, height);
+    assert(blocked.x < -radius && blocked.x > -radius - 0.01f);
+    // 벽을 비스듬히 향하면 막힌 축 외의 방향으로 미끄러진다.
+    glm::vec3 sliding = world.Move(glm::vec3(-1, 0, 0.2f), glm::vec3(1, 0, 0.5f), radius, height);
+    assert(sliding.x < -radius && std::abs(sliding.z - 0.7f) < 0.001f);
+    // 장애물이 발 위쪽에 떠 있으면 수평 이동을 막지 않는다.
+    glm::vec3 below = world.Move(glm::vec3(-1, -2, 0.5f), glm::vec3(2, 0, 0), radius, height);
+    assert(std::abs(below.x - 1.0f) < 0.001f);
+    // 충돌체 안에서 시작해도 바깥으로 나갈 수 있다.
+    glm::vec3 escape = world.Move(glm::vec3(0.5f, 0, 0.5f), glm::vec3(-2, 0, 0), radius, height);
+    assert(std::abs(escape.x + 1.5f) < 0.001f);
+
+    // 양쪽 문으로 순간이동한 위치와 주방 시작 위치가 벽에 끼지 않는지 확인한다.
+    using namespace KrustyKrabLayout;
+    constexpr float mapScale = 1200.0f / 7033.67f;
+    const glm::vec3 points[] = { kSpawnFeetInObj, kHallDoor.first, kHallDoor.second,
+                                 kStorageDoor.first, kStorageDoor.second };
+    for (const auto& point : points) for (const auto& rect : kCollisionRects) {
+        const float r = radius / mapScale;
+        const bool overlaps = point.x + r > rect.minX && point.x - r < rect.maxX &&
+                              point.z + r > rect.minZ && point.z - r < rect.maxZ;
+        assert(!overlaps);
+    }
+    CollisionWorld map;
+    for (const auto& rect : kCollisionRects) {
+        map.Add(Collider(glm::vec3(rect.minX * mapScale, -1.0f, rect.minZ * mapScale),
+                         glm::vec3(rect.maxX * mapScale, 3.0f, rect.maxZ * mapScale)));
+    }
+    const glm::vec3 hallSide(kHallDoor.first.x * mapScale, 0, kHallDoor.first.z * mapScale);
+    const glm::vec3 blockedAtDoor = map.Move(hallSide, glm::vec3(0, 0, 2.0f), radius, height);
+    assert(blockedAtDoor.z < kHallDoor.min.z * mapScale);
+    const glm::vec3 kitchenSide(kHallDoor.second.x * mapScale, 0, kHallDoor.second.z * mapScale);
+    const glm::vec3 insideKitchen = map.Move(kitchenSide, glm::vec3(0, 0, 0.2f), radius, height);
+    assert(insideKitchen.z > kitchenSide.z + 0.19f);
+    world.Clear();
+    assert(world.GetObstacles().empty());
+}

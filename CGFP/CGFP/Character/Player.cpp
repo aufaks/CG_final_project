@@ -170,7 +170,11 @@ void Player::UpdateMovement(float deltaTime) {
     if (InputManager::GetKey(GLFW_KEY_S)) move -= camera.GetFlatForward();
     if (InputManager::GetKey(GLFW_KEY_D)) move += camera.GetRight();
     if (InputManager::GetKey(GLFW_KEY_A)) move -= camera.GetRight();
-    if (glm::length(move) > 0.0f) transform.position += glm::normalize(move) * moveSpeed * deltaTime;
+    if (glm::length(move) > 0.0f) {
+        const glm::vec3 delta = glm::normalize(move) * moveSpeed * deltaTime;
+        transform.position = collisionWorld ? collisionWorld->Move(transform.position, delta, collisionRadius, collisionHeight)
+                                            : transform.position + delta;
+    }
 }
 
 void Player::UpdateWalkAnimation(float deltaTime, bool moving) {
@@ -240,6 +244,13 @@ void Player::SyncCamera() {
     case View::FirstPerson:
         camera.position = eye + camera.GetFlatForward() * eyeForward;
         camera.nearPlane = firstPersonNear;
+        if (collisionWorld) {
+            camera.position = collisionWorld->ClipCamera(eye, camera.position);
+            int width = 0, height = 0;
+            if (InputManager::GetWindow()) glfwGetFramebufferSize(InputManager::GetWindow(), &width, &height);
+            const float aspect = height > 0 ? static_cast<float>(width) / height : 16.0f / 9.0f;
+            camera.nearPlane = collisionWorld->CameraNearPlane(camera.position, firstPersonNear, camera.fovDegrees, aspect);
+        }
         break;
     case View::ThirdBack:
         camera.nearPlane = kThirdPersonNear;

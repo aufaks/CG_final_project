@@ -2,6 +2,7 @@
 #include "Character/Animator.h"
 #include "Character/Camera.h"
 #include "Object/Object.h"
+#include "Object/CollisionWorld.h"
 #include "Render/SkinnedModel.h"
 
 #include <memory>
@@ -24,6 +25,7 @@ public:
     bool HasSkinnedModel() const { return skinned && skinned->IsLoaded(); }
     void Spawn(const glm::vec3& feetPosition, float yawDegrees);
     void Teleport(const glm::vec3& feetPosition);
+    void SetCollisionWorld(const CollisionWorld* world) { collisionWorld = world; }
 
     void Update(float deltaTime) override;
     void Render(ShaderManager& shaders) const override;        // OBJ 모델 ("map" 셰이더). glTF를 쓰면 아무것도 안 한다
@@ -69,4 +71,7 @@ private:
     float eyeForward = 0.0f; // 발 중심에서 얼굴 앞까지 수평 거리
     float firstPersonNear = 0.12f;
     View view = View::FirstPerson;
+    const CollisionWorld* collisionWorld = nullptr; // 플레이 장면이 소유한다.
+    float collisionRadius = 0.20f;
+    float collisionHeight = 1.0f;
 };

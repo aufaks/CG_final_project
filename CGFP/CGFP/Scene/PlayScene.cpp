@@ -69,6 +69,8 @@ void PlayScene::Enter() {
 
 void PlayScene::Exit() {
     InputManager::SetCursorCaptured(false);
+    player.SetCollisionWorld(nullptr);
+    collisions.Clear();
     spatulaPickup = nullptr;
     interactions.Clear(player);
     ingredientBoxMesh.reset();
@@ -128,6 +130,7 @@ void PlayScene::LoadMap() {
     mapMatrix = glm::scale(glm::mat4(1.0f), glm::vec3(scale)) * glm::translate(glm::mat4(1.0f), -center);
     mapCenter = center;
     mapScale = scale;
+    SetupCollisions();
 
     auto spatula = std::make_unique<Model>();
     glm::mat4 spatulaMatrix(1.0f);
@@ -193,6 +196,33 @@ void PlayScene::LoadMap() {
     if (customersLoaded) SetupCustomers();
 
     std::cout << "[PlayScene] 맵 로드 " << (glfwGetTime() - start) << "초" << std::endl;
+}
+
+void PlayScene::SetupCollisions() {
+    collisions.Clear();
+    const auto addRect = [&](float minX, float minZ, float maxX, float maxZ) {
+        collisions.Add(Collider(MapToWorld(glm::vec3(minX, kFloorY - 1.0f, minZ)),
+                                MapToWorld(glm::vec3(maxX, -109.0f, maxZ))));
+    };
+    for (const auto& rect : kCollisionRects) addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
+    // 테이블과 통 의자는 맵의 손님 배치와 같은 좌표를 공유한다.
+    for (const auto& table : kTablesInObj) {
+        constexpr float tableRadius = 3.8f;
+        addRect(table.table.x - tableRadius, table.table.y - tableRadius,
+                table.table.x + tableRadius, table.table.y + tableRadius);
+        for (const auto& seat : table.seats) {
+            addRect(seat.seat.x - kSeatRadius, seat.seat.y - kSeatRadius,
+                    seat.seat.x + kSeatRadius, seat.seat.y + kSeatRadius);
+        }
+    }
+    // 창고 재료 상자는 월드 단위 크기로 생성하므로 충돌도 같은 크기를 사용한다.
+    for (int i = 0; i < 8; ++i) {
+        const glm::vec3 center = MapToWorld(glm::vec3(i < 4 ? kBoxLeftX : kBoxRightX,
+            kFloorY, kBoxFirstZ + (i % 4) * kBoxSpacingZ));
+        collisions.Add(Collider(center + glm::vec3(-0.26f, -0.01f, -0.26f),
+                                center + glm::vec3(0.26f, 0.50f, 0.26f)));
+    }
+    player.SetCollisionWorld(&collisions);
 }
 
 void PlayScene::Update(float deltaTime) {

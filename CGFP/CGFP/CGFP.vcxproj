@@ -190,6 +190,7 @@
     <ClInclude Include="Character\Player.h" />
     <ClInclude Include="Character\Squidward.h" />
     <ClInclude Include="Object\Collider.h" />
+    <ClInclude Include="Object\CollisionWorld.h" />
     <ClInclude Include="Object\Door.h" />
     <ClInclude Include="Object\InteractableObject.h" />
     <ClInclude Include="Object\InteractionSystem.h" />

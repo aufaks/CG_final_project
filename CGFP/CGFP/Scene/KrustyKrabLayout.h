@@ -34,6 +34,32 @@ inline constexpr IngredientType kBoxTypes[] = { IngredientType::Bottom_Bun, Ingr
     IngredientType::Lettuce, IngredientType::Cheese, IngredientType::Pickle,
     IngredientType::Tomato, IngredientType::Onion, IngredientType::Top_Bun };
 
+// 벽과 고정 가구의 바닥 평면 범위. 문은 E 상호작용으로 반대편에 이동한다.
+struct CollisionRect { float minX, minZ, maxX, maxZ; };
+inline constexpr CollisionRect kCollisionRects[] = {
+    // 홀 바깥 벽과 주방 앞 벽
+    {-2620.0f,2553.7f,-2533.4f,2554.2f},
+    {-2620.0f,2554.0f,-2619.5f,2601.2f}, {-2534.0f,2554.0f,-2533.4f,2601.2f},
+    {-2620.0f,2600.7f,-2533.4f,2601.2f},
+    // 주방 양옆 벽과 창고 사이 벽
+    {-2597.5f,2601.1f,-2597.0f,2630.0f}, {-2557.8f,2601.1f,-2557.2f,2630.0f},
+    {-2607.5f,2629.7f,-2547.2f,2630.1f},
+    // 창고 벽
+    {-2607.6f,2630.0f,-2607.1f,2689.0f}, {-2547.7f,2630.0f,-2547.2f,2689.0f},
+    {-2607.5f,2688.5f,-2547.2f,2689.0f},
+    // 계산대, 조리대, 그릴, 튀김기, 소스 선반과 주방 수납장
+    {-2581.0f,2589.9f,-2572.5f,2600.7f},
+    {-2584.77f,2601.39f,-2580.88f,2604.12f}, {-2579.93f,2601.89f,-2573.53f,2605.39f},
+    {-2572.63f,2601.11f,-2568.48f,2605.28f}, {-2561.26f,2613.91f,-2557.73f,2624.67f},
+    {-2597.1f,2610.5f,-2592.5f,2616.0f}, {-2595.58f,2625.34f,-2586.68f,2629.8f},
+    {-2570.93f,2625.07f,-2562.95f,2629.58f}, {-2575.5f,2625.6f,-2571.6f,2629.4f},
+    // 홀 기둥과 창고의 상자 더미
+    {-2604.1f,2578.1f,-2600.8f,2581.4f}, {-2552.6f,2578.1f,-2549.3f,2581.4f},
+    {-2607.1f,2645.0f,-2602.0f,2673.0f}, {-2607.1f,2678.0f,-2601.5f,2688.5f},
+    {-2553.0f,2635.0f,-2547.7f,2659.0f}, {-2553.0f,2668.0f,-2547.7f,2688.5f},
+    {-2578.0f,2684.0f,-2553.0f,2688.5f}
+};
+
 struct SeatInObj { glm::vec2 seat; std::vector<glm::vec2> path; };
 struct TableInObj { glm::vec2 table; SeatInObj seats[2]; };
 inline const glm::vec2 kLeftAisle(-2584.0f,2587.0f), kRightAisle(-2569.5f,2587.0f);

@@ -29,6 +29,7 @@ private:
     void SetupCustomers();
     void SetupIngredientBoxes();
     void SetupTrayStack();
+    void SetupCollisions();
     void DispenseTray();
     void DispenseIngredient(IngredientType type);
     glm::vec3 MapToWorld(const glm::vec3& objPosition) const; // 맵 OBJ 좌표 → 월드 좌표
@@ -40,6 +41,7 @@ private:
     glm::mat4 mapMatrix{ 1.0f };
     glm::vec3 mapCenter{ 0.0f };
     float mapScale = 1.0f;
+    CollisionWorld collisions;
     Player player;
     Squidward squidward;
     OrderManager orderManager;
