@@ -28,16 +28,15 @@ public:
         SetWorldMatrix(glm::translate(glm::mat4(1.0f), position - glm::vec3(0, GetModel().GetBoundsMin().y, 0)));
     }
     void TakeFromGrill() { onGrill = false; onSpatula = true; }
-    void DropFromSpatula(const Player& player) {
-        const glm::vec3 forward = player.camera.GetFlatForward();
-        const glm::vec3 position = player.transform.position + forward * 0.85f +
-            glm::vec3(0.0f, 0.02f - GetModel().GetBoundsMin().y, 0.0f);
+    void DropFromSpatula(const Player& player, const glm::mat4& pattyMatrix) {
         onSpatula = false;
-        SetWorldMatrix(glm::translate(glm::mat4(1.0f), position));
+        StartFalling(pattyMatrix, player.transform.position.y, player.GetCollisionWorld(),
+                     player.camera.position, player.camera.GetFlatForward());
     }
     void AttachToTray() { onSpatula = false; attached = true; Destroy(); }
     bool IsOnSpatula() const { return onSpatula; }
     void Update(float deltaTime) override {
+        PickupObject::Update(deltaTime);
         if (onGrill && ingredient.AdvanceCooking(deltaTime)) UpdatePattyColor();
     }
     std::optional<CookState> GetCookState() const { return ingredient.GetCookState(); }
@@ -74,6 +73,11 @@ public:
         SetHeldMatrix(glm::translate(matrix, -center));
     }
 private:
+    glm::mat4 RestOrientation() const override {
+        // 소스통은 세로가 모델의 Y축이므로 옆으로 눕힌다.
+        const bool bottle = GetType() == IngredientType::Ketchup || GetType() == IngredientType::Mustard;
+        return bottle ? glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0, 0, 1)) : glm::mat4(1.0f);
+    }
     void UpdatePattyColor() {
         switch (ingredient.GetCookState().value_or(CookState::Raw)) {
         case CookState::Raw: GetModel().SetColor(glm::vec3(0.62f, 0.18f, 0.14f)); break;

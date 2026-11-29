@@ -37,6 +37,46 @@ private:
 
 int main() {
     Player player;
+    // 놓은 위치에서 낙하하고 바닥에 멈추며 다시 집을 수 있다.
+    auto fallingItem = std::make_unique<PickupObject>(std::make_unique<Model>(), glm::mat4(1.0f));
+    const glm::mat4 hand = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    fallingItem->StartFalling(hand, 0.0f, nullptr);
+    assert(std::abs(fallingItem->GetMatrix()[3].y - 1.0f) < 0.001f);
+    fallingItem->Update(0.1f);
+    assert(fallingItem->GetMatrix()[3].y < 1.0f && fallingItem->GetMatrix()[3].y > 0.9f);
+    fallingItem->Update(1.0f);
+    assert(std::abs(fallingItem->GetMatrix()[3].y) < 0.001f);
+    fallingItem->OnInteract(player);
+    assert(player.heldObject == fallingItem.get());
+    player.heldObject = nullptr;
+    // 낙하와 충돌 직후에는 각도를 유지하고, 충돌 후에 뒤집개가 눕는다.
+    SpatulaPickup fallingSpatula(std::make_unique<Model>(), glm::mat4(1.0f));
+    const glm::mat4 tilted = hand * glm::rotate(glm::mat4(1.0f), glm::radians(30.0f), glm::vec3(0, 0, 1));
+    fallingSpatula.StartFalling(tilted, 0.0f, nullptr);
+    fallingSpatula.Update(0.1f);
+    assert(std::abs(fallingSpatula.GetMatrix()[0].y - tilted[0].y) < 0.001f);
+    fallingSpatula.Update(1.0f);
+    assert(std::abs(fallingSpatula.GetMatrix()[0].y - tilted[0].y) < 0.001f);
+    fallingSpatula.Update(0.15f);
+    assert(std::abs(fallingSpatula.GetMatrix()[2].y) > 0.01f);
+    assert(fallingSpatula.GetMatrix()[1].x * tilted[1].x > 0.0f);
+    assert(std::abs(fallingSpatula.GetMatrix()[1].y) < std::abs(tilted[1].y));
+    fallingSpatula.Update(0.3f);
+    assert(std::abs(std::abs(fallingSpatula.GetMatrix()[2].y) - 1.0f) < 0.001f);
+    assert(fallingSpatula.GetMatrix()[1].x * tilted[1].x > 0.0f);
+    // 반대로 기울어진 경우에도 기울어진 쪽으로 쓰러진다.
+    const glm::mat4 tiltedOther = hand * glm::rotate(glm::mat4(1.0f), glm::radians(-30.0f), glm::vec3(0, 0, 1));
+    fallingSpatula.StartFalling(tiltedOther, 0.0f, nullptr);
+    fallingSpatula.Update(1.0f);
+    fallingSpatula.Update(0.4f);
+    assert(fallingSpatula.GetMatrix()[1].x * tiltedOther[1].x > 0.0f);
+    CollisionWorld fallingWorld;
+    const Collider counter(glm::vec3(-1, 0, -1), glm::vec3(1, 0.5f, 1));
+    fallingWorld.AddSupport(counter);
+    fallingWorld.AddDropObstacle(counter);
+    fallingItem->StartFalling(hand, 0.0f, &fallingWorld, glm::vec3(0, 1.2f, 0));
+    fallingItem->Update(1.0f);
+    assert(std::abs(fallingItem->GetMatrix()[3].y - 0.5f) < 0.001f);
     InteractionSystem interactions;
     int destroyed = 0;
     auto owner = std::make_unique<TestObject>(destroyed);

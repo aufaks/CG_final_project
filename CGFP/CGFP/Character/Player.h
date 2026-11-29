@@ -26,6 +26,7 @@ public:
     void Spawn(const glm::vec3& feetPosition, float yawDegrees);
     void Teleport(const glm::vec3& feetPosition);
     void SetCollisionWorld(const CollisionWorld* world) { collisionWorld = world; }
+    const CollisionWorld* GetCollisionWorld() const { return collisionWorld; }
 
     void Update(float deltaTime) override;
     void Render(ShaderManager& shaders) const override;        // OBJ 모델 ("map" 셰이더). glTF를 쓰면 아무것도 안 한다

@@ -204,23 +204,44 @@ void PlayScene::SetupCollisions() {
         collisions.Add(Collider(MapToWorld(glm::vec3(minX, kFloorY - 1.0f, minZ)),
                                 MapToWorld(glm::vec3(maxX, -109.0f, maxZ))));
     };
-    for (const auto& rect : kCollisionRects) addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
+    for (size_t i = 0; i < std::size(kCollisionRects); ++i) {
+        const auto& rect = kCollisionRects[i];
+        addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
+        // 이동 충돌과 달리 낙하 충돌은 가구의 실제 높이에 가깝게 둔다.
+        const float top = i < 10 || i >= 19 ? -109.0f :
+                          i == 11 ? kWorktopMax.y : i == 12 ? kGrillMax.y : -121.5f;
+        const Collider volume(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
+                              MapToWorld(glm::vec3(rect.maxX, top, rect.maxZ)));
+        collisions.AddDropObstacle(volume);
+        if (i >= 10 && i < 19) collisions.AddSupport(volume);
+    }
     // 테이블과 통 의자는 맵의 손님 배치와 같은 좌표를 공유한다.
     for (const auto& table : kTablesInObj) {
         constexpr float tableRadius = 3.8f;
         addRect(table.table.x - tableRadius, table.table.y - tableRadius,
                 table.table.x + tableRadius, table.table.y + tableRadius);
+        const Collider tableVolume(MapToWorld(glm::vec3(table.table.x - tableRadius, kFloorY, table.table.y - tableRadius)),
+                                   MapToWorld(glm::vec3(table.table.x + tableRadius, -121.0f, table.table.y + tableRadius)));
+        collisions.AddDropObstacle(tableVolume);
+        collisions.AddSupport(tableVolume);
         for (const auto& seat : table.seats) {
             addRect(seat.seat.x - kSeatRadius, seat.seat.y - kSeatRadius,
                     seat.seat.x + kSeatRadius, seat.seat.y + kSeatRadius);
+            const Collider seatVolume(MapToWorld(glm::vec3(seat.seat.x - kSeatRadius, kFloorY, seat.seat.y - kSeatRadius)),
+                                      MapToWorld(glm::vec3(seat.seat.x + kSeatRadius, kSeatTopY, seat.seat.y + kSeatRadius)));
+            collisions.AddDropObstacle(seatVolume);
+            collisions.AddSupport(seatVolume);
         }
     }
     // 창고 재료 상자는 월드 단위 크기로 생성하므로 충돌도 같은 크기를 사용한다.
     for (int i = 0; i < 8; ++i) {
         const glm::vec3 center = MapToWorld(glm::vec3(i < 4 ? kBoxLeftX : kBoxRightX,
             kFloorY, kBoxFirstZ + (i % 4) * kBoxSpacingZ));
-        collisions.Add(Collider(center + glm::vec3(-0.26f, -0.01f, -0.26f),
-                                center + glm::vec3(0.26f, 0.50f, 0.26f)));
+        const Collider box(center + glm::vec3(-0.26f, -0.01f, -0.26f),
+                           center + glm::vec3(0.26f, 0.50f, 0.26f));
+        collisions.Add(box);
+        collisions.AddDropObstacle(box);
+        collisions.AddSupport(box);
     }
     player.SetCollisionWorld(&collisions);
 }
@@ -244,7 +265,7 @@ void PlayScene::Update(float deltaTime) {
     interactions.Update(player, map && InputManager::IsCursorCaptured(), kInteractionDistance);
     if (!interactions.Contains(spatulaPickup)) spatulaPickup = nullptr;
     for (const auto& object : interactions.Objects()) {
-        if (auto* ingredient = dynamic_cast<IngredientPickup*>(object.get())) ingredient->Update(deltaTime);
+        if (auto* pickup = dynamic_cast<PickupObject*>(object.get())) pickup->Update(deltaTime);
     }
     if (pendingIngredient) {
         DispenseIngredient(*pendingIngredient);

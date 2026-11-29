@@ -106,17 +106,6 @@ public:
         const glm::vec3 center = (GetModel().GetBoundsMin() + GetModel().GetBoundsMax()) * 0.5f;
         SetHeldMatrix(glm::translate(matrix, -center));
     }
-    void Drop(Player& player) override {
-        const glm::vec3 forward = player.camera.GetFlatForward();
-        const glm::vec3 right = player.camera.GetRight();
-        glm::mat4 matrix(1.0f);
-        matrix[0] = glm::vec4(right, 0.0f);
-        matrix[1] = glm::vec4(0, 1, 0, 0);
-        matrix[2] = glm::vec4(-forward, 0.0f);
-        matrix[3] = glm::vec4(player.transform.position + forward * 0.85f + glm::vec3(0, 0.02f - GetModel().GetBoundsMin().y, 0), 1.0f);
-        SetWorldMatrix(matrix);
-        player.heldObject = nullptr;
-    }
 private:
     struct Layer {
         std::shared_ptr<const Model> model; // 재료 오브젝트가 사라져도 모델은 트레이가 보관한다.

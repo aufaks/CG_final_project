@@ -48,6 +48,7 @@ public:
         }
         auto* held = dynamic_cast<PickupObject*>(player.heldObject);
         if (held && InputManager::GetKeyDown(GLFW_KEY_Q)) {
+            held->UpdateHeld(player);
             held->Drop(player);
             focused = nullptr;
             RemoveDestroyed(player);

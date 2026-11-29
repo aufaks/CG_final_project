@@ -7,9 +7,75 @@
 // 정적 장애물과 발 위치 기준 플레이어 AABB를 이용한 수평 이동 충돌.
 class CollisionWorld {
 public:
-    void Clear() { obstacles.clear(); }
+    void Clear() { obstacles.clear(); supports.clear(); dropObstacles.clear(); }
     void Add(const Collider& obstacle) { obstacles.push_back(obstacle); }
+    void AddSupport(const Collider& surface) { supports.push_back(surface); }
+    void AddDropObstacle(const Collider& obstacle) { dropObstacles.push_back(obstacle); }
     const std::vector<Collider>& GetObstacles() const { return obstacles; }
+
+    // 위에서 내려오는 물건이 이번 프레임에 통과한 지지면 중 가장 높은 곳을 찾는다.
+    float LandingHeight(const Collider& before, const Collider& after, float floorY) const {
+        float result = floorY;
+        for (const Collider& surface : supports) {
+            if (before.max.x <= surface.min.x || before.min.x >= surface.max.x ||
+                before.max.z <= surface.min.z || before.min.z >= surface.max.z) continue;
+            const float top = surface.max.y;
+            if (before.min.y >= top && after.min.y <= top) result = std::max(result, top);
+        }
+        return result;
+    }
+
+    // 손에서 놓는 순간 벽 반대편에 생기거나, 회전하며 벽 안으로 파고들지 않게 한다.
+    glm::vec3 ResolveDrop(const Collider& bounds, const glm::vec3& anchor, bool sweep) const {
+        const glm::vec3 half = (bounds.max - bounds.min) * 0.5f;
+        glm::vec3 center = (bounds.min + bounds.max) * 0.5f;
+        if (sweep) {
+            const glm::vec3 delta = center - anchor;
+            float closest = 1.0f;
+            for (const Collider& obstacle : dropObstacles) {
+                const glm::vec3 low = obstacle.min - half, high = obstacle.max + half;
+                float enter = 0.0f, exit = 1.0f;
+                for (int axis = 0; axis < 3; ++axis) {
+                    if (std::abs(delta[axis]) < 0.000001f) {
+                        if (anchor[axis] <= low[axis] || anchor[axis] >= high[axis]) { enter = 2.0f; break; }
+                    } else {
+                        float a = (low[axis] - anchor[axis]) / delta[axis];
+                        float b = (high[axis] - anchor[axis]) / delta[axis];
+                        if (a > b) std::swap(a, b);
+                        enter = std::max(enter, a); exit = std::min(exit, b);
+                        if (enter > exit) break;
+                    }
+                }
+                if (enter <= exit && enter <= 1.0f) closest = std::min(closest, enter);
+            }
+            center = anchor + delta * closest;
+        }
+        // 기준점이 있는 쪽을 우선해 겹친 물건을 벽 또는 가구 밖으로 밀어낸다.
+        for (int pass = 0; pass < 8; ++pass) {
+            bool moved = false;
+            for (const Collider& obstacle : dropObstacles) {
+                const glm::vec3 low = obstacle.min - half, high = obstacle.max + half;
+                if (center.x <= low.x || center.x >= high.x || center.y <= low.y || center.y >= high.y ||
+                    center.z <= low.z || center.z >= high.z) continue;
+                float best = 1e30f;
+                int bestAxis = 0;
+                float bestPosition = center.x;
+                for (int axis : {0, 2}) {
+                    for (int side = 0; side < 2; ++side) {
+                        if ((side == 0 && anchor[axis] >= obstacle.max[axis]) ||
+                            (side == 1 && anchor[axis] <= obstacle.min[axis])) continue;
+                        const float target = side == 0 ? low[axis] - 0.001f : high[axis] + 0.001f;
+                        const float distance = std::abs(target - center[axis]);
+                        if (distance < best) { best = distance; bestAxis = axis; bestPosition = target; }
+                    }
+                }
+                center[bestAxis] = bestPosition;
+                moved = true;
+            }
+            if (!moved) break;
+        }
+        return center - (bounds.min + bounds.max) * 0.5f;
+    }
 
     // 눈에서 카메라까지의 선분이 장애물에 닿으면 카메라만 뒤로 당긴다.
     glm::vec3 ClipCamera(const glm::vec3& eye, const glm::vec3& desired) const {
@@ -77,4 +143,6 @@ public:
     }
 private:
     std::vector<Collider> obstacles;
+    std::vector<Collider> supports;
+    std::vector<Collider> dropObstacles;
 };

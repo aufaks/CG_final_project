@@ -18,6 +18,22 @@ int main() {
     assert(world.ClipCamera(eye, glm::vec3(-0.5f, 1.0f, 0.5f)).x == -0.5f);
     assert(std::abs(world.CameraNearPlane(glm::vec3(-1, 1, 0.5f), 0.21f, 55.0f, 16.0f / 9.0f) - 0.21f) < 0.001f);
 
+    // 빠르게 떨어져 지지면을 통과하는 프레임에도 윗면에서 멈춘다.
+    world.AddSupport(Collider(glm::vec3(0, 0, 0), glm::vec3(1, 0.5f, 1)));
+    const Collider above(glm::vec3(0.2f, 0.8f, 0.2f), glm::vec3(0.8f, 1.0f, 0.8f));
+    const Collider belowTop(glm::vec3(0.2f, 0.1f, 0.2f), glm::vec3(0.8f, 0.3f, 0.8f));
+    assert(world.LandingHeight(above, belowTop, 0.0f) == 0.5f);
+    assert(world.LandingHeight(belowTop, belowTop, 0.0f) == 0.0f);
+    world.AddDropObstacle(Collider(glm::vec3(0, 0, 0), glm::vec3(0.1f, 2, 2)));
+    // 놓는 위치가 벽 안이나 반대편이어도 플레이어 쪽에서 시작한다.
+    const glm::vec3 anchor(-0.5f, 1, 1);
+    const Collider across(glm::vec3(0.3f, 0.9f, 0.9f), glm::vec3(0.5f, 1.1f, 1.1f));
+    const glm::vec3 swept = world.ResolveDrop(across, anchor, true);
+    assert(across.max.x + swept.x <= 0.001f);
+    const Collider embedded(glm::vec3(-0.05f, 0.9f, 0.9f), glm::vec3(0.15f, 1.1f, 1.1f));
+    const glm::vec3 resolved = world.ResolveDrop(embedded, anchor, false);
+    assert(embedded.max.x + resolved.x <= 0.0f);
+
     // 한 프레임 이동이 벽을 통째로 넘어가더라도 앞에서 멈춘다.
     glm::vec3 blocked = world.Move(glm::vec3(-1, 0, 0.5f), glm::vec3(4, 0, 0), radius, height);
     assert(blocked.x < -radius && blocked.x > -radius - 0.01f);

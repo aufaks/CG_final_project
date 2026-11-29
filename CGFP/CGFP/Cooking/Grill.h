@@ -59,7 +59,7 @@ public:
     }
     void Drop(Player& player) override {
         if (patty) {
-            patty->DropFromSpatula(player);
+            patty->DropFromSpatula(player, PattyMatrix());
             patty = nullptr;
         } else {
             PickupObject::Drop(player);
@@ -70,7 +70,7 @@ public:
         if (patty == object) patty = nullptr;
     }
     void OnRemoved(Player& player) override {
-        if (patty) { patty->DropFromSpatula(player); patty = nullptr; }
+        if (patty) { patty->DropFromSpatula(player, PattyMatrix()); patty = nullptr; }
     }
     glm::mat4 PattyMatrix() const {
         const glm::vec3 min = patty->GetModel().GetBoundsMin();
@@ -83,6 +83,22 @@ public:
             glm::translate(glm::mat4(1.0f), -center);
     }
 private:
+    glm::mat4 RestOrientation() const override {
+        // 뒤집개 날은 모델의 XY 평면에 있어 바닥에 평행하게 돌린다.
+        return glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1, 0, 0));
+    }
+    glm::quat LandingRotation(const glm::quat& initial, const glm::quat& preferred) const override {
+        // 손잡이 방향을 바닥에 투영해 원래 기울어진 쪽으로 쓰러지게 한다.
+        const glm::vec3 up(0, 1, 0);
+        const glm::vec3 longAxis = initial * glm::vec3(0, 1, 0);
+        glm::vec3 flat(longAxis.x, 0, longAxis.z);
+        if (glm::length(flat) < 0.0001f) return preferred;
+        flat = glm::normalize(flat);
+        // 날의 앞뒷면도 가능한 한 뒤집히지 않게 유지한다.
+        const glm::vec3 normal = glm::dot(initial * glm::vec3(0, 0, 1), up) >= 0.0f ? up : -up;
+        const glm::vec3 right = glm::normalize(glm::cross(flat, normal));
+        return glm::normalize(glm::quat_cast(glm::mat3(right, flat, normal)));
+    }
     IngredientPickup* patty = nullptr; // 씬의 상호작용 배열이 소유한다.
 };
 
