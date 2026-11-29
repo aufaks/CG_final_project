@@ -13,11 +13,38 @@ class IngredientPickup : public PickupObject {
 public:
     IngredientPickup(IngredientType type, std::unique_ptr<Model> model,
                      const glm::mat4& matrix = glm::mat4(1.0f), float dropScale = 1.0f)
-        : PickupObject(std::move(model), matrix, dropScale), type(type) {}
+        : PickupObject(std::move(model), matrix, dropScale), type(type) {
+        if (type == IngredientType::Patty) UpdatePattyColor();
+    }
     IngredientType GetType() const { return type; }
-    bool CanFocus(const Player&) const override { return !attached; }
+    bool CanFocus(const Player&) const override { return !attached && !onSpatula; }
     bool IsAttached() const { return attached; }
+    bool IsOnGrill() const { return onGrill; }
+    void OnInteract(Player& player) override { if (!onGrill && !onSpatula && !attached) PickupObject::OnInteract(player); }
+    void PlaceOnGrill(const glm::vec3& position) {
+        onGrill = true;
+        onSpatula = false;
+        SetWorldMatrix(glm::translate(glm::mat4(1.0f), position - glm::vec3(0, GetModel().GetBoundsMin().y, 0)));
+    }
+    void TakeFromGrill() { onGrill = false; onSpatula = true; }
+    void DropFromSpatula(const Player& player) {
+        const glm::vec3 forward = player.camera.GetFlatForward();
+        const glm::vec3 position = player.transform.position + forward * 0.85f +
+            glm::vec3(0.0f, 0.02f - GetModel().GetBoundsMin().y, 0.0f);
+        onSpatula = false;
+        SetWorldMatrix(glm::translate(glm::mat4(1.0f), position));
+    }
+    void AttachToTray() { onSpatula = false; attached = true; }
+    bool IsOnSpatula() const { return onSpatula; }
+    void Update(float deltaTime) override {
+        if (!onGrill || type != IngredientType::Patty) return;
+        cookTime += glm::max(deltaTime, 0.0f);
+        const CookState state = cookTime >= 18.0f ? CookState::Burnt : (cookTime >= 10.0f ? CookState::Cooked : CookState::Raw);
+        if (state != cookState) { cookState = state; UpdatePattyColor(); }
+    }
+    CookState GetCookState() const { return cookState; }
     void UseOn(Player& player, InteractableObject* target) override {
+        if (target && target->ReceiveItem(player, *this)) return;
         auto* tray = dynamic_cast<TrayPickup*>(target);
         if (!tray) return;
         if (type == IngredientType::Ketchup || type == IngredientType::Mustard) {
@@ -49,8 +76,19 @@ public:
         SetHeldMatrix(glm::translate(matrix, -center));
     }
 private:
+    void UpdatePattyColor() {
+        switch (cookState) {
+        case CookState::Raw: GetModel().SetColor(glm::vec3(0.62f, 0.18f, 0.14f)); break;
+        case CookState::Cooked: GetModel().SetColor(glm::vec3(0.36f, 0.12f, 0.055f)); break;
+        case CookState::Burnt: GetModel().SetColor(glm::vec3(0.055f, 0.045f, 0.035f)); break;
+        }
+    }
     IngredientType type;
     bool attached = false;
+    bool onGrill = false;
+    bool onSpatula = false;
+    float cookTime = 0.0f;
+    CookState cookState = CookState::Raw;
 };
 
 // 재료 상자: 상호작용하면 재료를 새로 생성

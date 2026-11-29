@@ -13,6 +13,7 @@ public:
     bool CanPickUp() const override { return true; }
     Collider GetWorldCollider() const override { return pickingBounds; }
     const Model& GetModel() const { return *model; }
+    Model& GetModel() { return *model; }
     const glm::mat4& GetMatrix() const { return matrix; }
 
     virtual void Use(Player&) {} // 도구별 사용 동작은 파생 클래스에서 구현한다.

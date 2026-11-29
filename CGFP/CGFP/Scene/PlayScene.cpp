@@ -3,6 +3,7 @@
 #include "Core/GL.h"
 #include "Core/InputManager.h"
 #include "Cooking/IngredientBox.h"
+#include "Cooking/Grill.h"
 #include "Cooking/TrayStack.h"
 #include "Object/Door.h"
 #include "Object/PickupObject.h"
@@ -192,7 +193,7 @@ void PlayScene::LoadMap() {
     interactions.Clear(player);
     spatulaPickup = nullptr;
     if (spatula) {
-        auto pickup = std::make_unique<PickupObject>(std::move(spatula), spatulaMatrix);
+        auto pickup = std::make_unique<SpatulaPickup>(std::move(spatula), spatulaMatrix);
         spatulaPickup = pickup.get();
         interactions.Add(std::move(pickup));
     }
@@ -229,6 +230,14 @@ void PlayScene::LoadMap() {
         map->GetKitchenStorageDoorMesh()));
     SetupIngredientBoxes();
     SetupTrayStack();
+    // 그릴 본체와 조리 면의 위치는 집게리아 OBJ 원본 좌표를 사용한다.
+    std::vector<glm::vec3> grillPositions;
+    for (float x : { -2578.7f, -2576.7f, -2574.7f })
+        for (float z : { 2602.7f, 2604.1f })
+            grillPositions.push_back(MapToWorld(glm::vec3(x, -121.87f, z)));
+    interactions.Add(std::make_unique<Grill>(
+        Collider(MapToWorld(glm::vec3(-2579.93f, -125.23f, 2601.89f)),
+                 MapToWorld(glm::vec3(-2573.53f, -121.89f, 2605.39f))), std::move(grillPositions)));
     // 그릴 왼쪽 조리대의 실제 메시 범위와 윗면 높이(OBJ 원본 좌표).
     interactions.Add(std::make_unique<TrayPlacementSurface>(
         Collider(MapToWorld(glm::vec3(-2584.77f, -125.47f, 2601.39f)),
@@ -257,6 +266,9 @@ void PlayScene::Update(float deltaTime) {
     if (InputManager::GetKeyDown(GLFW_KEY_F)) customerManager.StartEatingAll();
     player.Update(deltaTime);
     interactions.Update(player, map && InputManager::IsCursorCaptured(), kInteractionDistance);
+    for (const auto& object : interactions.Objects()) {
+        if (auto* ingredient = dynamic_cast<IngredientPickup*>(object.get())) ingredient->Update(deltaTime);
+    }
     if (pendingIngredient) {
         DispenseIngredient(*pendingIngredient);
         pendingIngredient.reset();
@@ -370,7 +382,7 @@ void PlayScene::Render() {
             stack->Draw(shaders, camera.position);
         } else if (auto* pickup = dynamic_cast<PickupObject*>(object.get())) {
             const auto* ingredient = dynamic_cast<IngredientPickup*>(pickup);
-            if (ingredient && ingredient->IsAttached()) continue;
+            if (ingredient && (ingredient->IsAttached() || ingredient->IsOnSpatula())) continue;
             if (pickup != spatulaPickup && pickup != player.heldObject) {
                 pickup->GetModel().Draw(shaders, pickup->GetMatrix(), camera.position);
                 if (const auto* tray = dynamic_cast<TrayPickup*>(pickup)) tray->DrawContents(shaders, camera.position);
@@ -442,6 +454,10 @@ void PlayScene::Render() {
         glClear(GL_DEPTH_BUFFER_BIT);
         useShader("map");
         held->GetModel().Draw(shaders, held->GetMatrix(), camera.position);
+        if (const auto* tool = dynamic_cast<SpatulaPickup*>(held)) {
+            if (const auto* patty = tool->GetPatty())
+                patty->GetModel().Draw(shaders, tool->PattyMatrix(), camera.position);
+        }
         if (const auto* tray = dynamic_cast<TrayPickup*>(held)) tray->DrawContents(shaders, camera.position);
     }
 
