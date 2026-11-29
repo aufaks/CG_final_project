@@ -1,5 +1,5 @@
 #pragma once
-#include "Cooking/Ingredient.h"
+#include "Cooking/IngredientTypes.h"
 
 #include <string>
 #include <vector>

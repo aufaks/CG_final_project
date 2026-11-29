@@ -49,7 +49,7 @@ public:
         } else if (auto* grill = dynamic_cast<Grill*>(target)) {
             if (grill->PlacePatty(*patty)) patty = nullptr;
         } else if (auto* tray = dynamic_cast<TrayPickup*>(target)) {
-            tray->AddIngredient(patty->GetModel(), IngredientType::Patty);
+            tray->AddIngredient(patty->GetModel(), IngredientType::Patty, patty->GetCookState());
             patty->AttachToTray();
             patty = nullptr;
         }

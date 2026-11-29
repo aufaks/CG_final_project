@@ -52,7 +52,8 @@ public:
             tray->AddSauce(type);
             return;
         }
-        tray->AddIngredient(GetModel(), type);
+        tray->AddIngredient(GetModel(), type, type == IngredientType::Patty
+            ? std::optional<CookState>(cookState) : std::nullopt);
         attached = true;
         player.heldObject = nullptr;
     }

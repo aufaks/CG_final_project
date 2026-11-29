@@ -1,6 +1,7 @@
 #pragma once
 #include "Object/PickupObject.h"
 #include "Cooking/Ingredient.h"
+#include "Cooking/BurgerData.h"
 #include "Render/ShaderManager.h"
 #include <functional>
 
@@ -67,8 +68,9 @@ public:
         max.y = glm::max(max.y, stackTop + 0.03f);
         return Collider::FromLocalBounds(min, max, GetMatrix());
     }
-    void AddIngredient(const Model& model, IngredientType type) {
-        AddLayer(&model, type, nullptr);
+    const BurgerData& GetBurgerData() const { return burger; }
+    void AddIngredient(const Model& model, IngredientType type, std::optional<CookState> cookState = std::nullopt) {
+        AddLayer(&model, type, nullptr, cookState);
     }
     bool AddSauce(IngredientType type) {
         auto sauce = std::make_unique<Model>();
@@ -122,7 +124,8 @@ private:
         IngredientType type = IngredientType::Bottom_Bun;
         glm::mat4 localMatrix{1.0f};
     };
-    void AddLayer(const Model* model, IngredientType type, std::unique_ptr<Model> owned) {
+    void AddLayer(const Model* model, IngredientType type, std::unique_ptr<Model> owned,
+                  std::optional<CookState> cookState = std::nullopt) {
         const glm::vec3 min = model->GetBoundsMin();
         const glm::vec3 max = model->GetBoundsMax();
         float heightScale = 1.0f;
@@ -157,8 +160,10 @@ private:
         // 채소는 다음 재료에 살짝 눌리고, 평면 소스는 높이를 거의 차지하지 않는다.
         stackTop += gap + (sauce ? 0.0f : (max.y - min.y) * heightScale * heightContribution);
         layers.push_back(std::move(layer));
+        burger.AddIngredient(type, cookState);
     }
     std::vector<Layer> layers;
+    BurgerData burger;
     float stackTop = 0.018f; // 쟁반 안쪽 바닥 높이
 };
 
