@@ -1,0 +1,140 @@
+#include "Object/InteractionSystem.h"
+#include "Cooking/Grill.h"
+
+#include <cassert>
+#include <memory>
+
+// 그래픽 문맥 없이 정리 규칙을 검증하기 위한 게임 외부 의존성 대체 구현.
+Player::Player() = default;
+Player::~Player() = default;
+void Player::Update(float) {}
+void Player::Render(ShaderManager&) const {}
+void Object::Render(ShaderManager&) const {}
+Collider Object::GetWorldCollider() const { return {}; }
+Mesh::~Mesh() = default;
+SkinnedModel::~SkinnedModel() = default;
+bool Model::LoadObj(const std::string&, bool) { return false; }
+
+class TestObject : public InteractableObject {
+public:
+    explicit TestObject(int& destroyedCount) : destroyedCount(destroyedCount) {}
+    ~TestObject() override { assert(watched == nullptr); ++destroyedCount; }
+    void OnObjectRemoving(const InteractableObject* object) override {
+        if (watched == object) { watched = nullptr; ++notifications; }
+    }
+    void OnRemoved(Player& player) override {
+        heldWasCleared = player.heldObject != this;
+        assert(heldWasCleared);
+        ++removedCalls;
+    }
+    const InteractableObject* watched = nullptr;
+    int notifications = 0;
+    int removedCalls = 0;
+    bool heldWasCleared = false;
+private:
+    int& destroyedCount;
+};
+
+int main() {
+    Player player;
+    InteractionSystem interactions;
+    int destroyed = 0;
+    auto owner = std::make_unique<TestObject>(destroyed);
+    auto target = std::make_unique<TestObject>(destroyed);
+    TestObject* ownerPtr = owner.get();
+    TestObject* targetPtr = target.get();
+    ownerPtr->watched = targetPtr;
+    player.heldObject = targetPtr;
+    interactions.Add(std::move(owner));
+    interactions.Add(std::move(target));
+
+    targetPtr->Destroy();
+    interactions.RemoveDestroyed(player);
+    assert(destroyed == 1);
+    assert(player.heldObject == nullptr);
+    assert(ownerPtr->watched == nullptr);
+    assert(ownerPtr->notifications == 1);
+    assert(interactions.Objects().size() == 1);
+    assert(interactions.Contains(ownerPtr));
+
+    // 전체 정리 때도 서로의 참조를 먼저 끊고 파괴한다.
+    auto second = std::make_unique<TestObject>(destroyed);
+    ownerPtr->watched = second.get();
+    second->watched = ownerPtr;
+    interactions.Add(std::move(second));
+    interactions.Clear(player);
+    assert(destroyed == 3);
+    assert(interactions.Objects().empty());
+    assert(player.heldObject == nullptr);
+
+    // 트레이에 재료를 올린 뒤 재료 오브젝트를 정리해도 모델과 버거 데이터가 유지된다.
+    auto tray = std::make_unique<TrayPickup>(std::make_unique<Model>());
+    auto ingredient = std::make_unique<IngredientPickup>(IngredientType::Lettuce, std::make_unique<Model>());
+    TrayPickup* trayPtr = tray.get();
+    IngredientPickup* ingredientPtr = ingredient.get();
+    std::weak_ptr<const Model> ingredientModel = ingredientPtr->GetSharedModel();
+    interactions.Add(std::move(tray));
+    interactions.Add(std::move(ingredient));
+    player.heldObject = ingredientPtr;
+    ingredientPtr->UseOn(player, trayPtr);
+    interactions.RemoveDestroyed(player);
+    assert(!ingredientModel.expired());
+    assert(player.heldObject == nullptr);
+    assert(trayPtr->GetBurgerData().GetIngredients().size() == 1);
+    assert(trayPtr->GetBurgerData().GetIngredients()[0].type == IngredientType::Lettuce);
+    trayPtr->Destroy();
+    interactions.RemoveDestroyed(player);
+    assert(ingredientModel.expired());
+
+    // 그릴과 뒤집개가 참조하는 패티가 제거되면 두 참조가 모두 안전하게 해제된다.
+    auto grill = std::make_unique<Grill>(Collider{}, std::vector<glm::vec3>{glm::vec3(0)});
+    auto spatula = std::make_unique<SpatulaPickup>(std::make_unique<Model>(), glm::mat4(1.0f));
+    auto patty = std::make_unique<IngredientPickup>(IngredientType::Patty, std::make_unique<Model>());
+    Grill* grillPtr = grill.get();
+    SpatulaPickup* spatulaPtr = spatula.get();
+    IngredientPickup* pattyPtr = patty.get();
+    interactions.Add(std::move(grill));
+    interactions.Add(std::move(spatula));
+    interactions.Add(std::move(patty));
+    assert(grillPtr->PlacePatty(*pattyPtr));
+    spatulaPtr->UseOn(player, pattyPtr);
+    assert(spatulaPtr->GetPatty() == pattyPtr);
+    pattyPtr->Destroy();
+    interactions.RemoveDestroyed(player);
+    assert(spatulaPtr->GetPatty() == nullptr);
+    auto replacement = std::make_unique<IngredientPickup>(IngredientType::Patty, std::make_unique<Model>());
+    IngredientPickup* replacementPtr = replacement.get();
+    interactions.Add(std::move(replacement));
+    assert(grillPtr->PlacePatty(*replacementPtr));
+    spatulaPtr->UseOn(player, replacementPtr);
+    assert(replacementPtr->IsOnSpatula());
+    player.heldObject = spatulaPtr;
+    spatulaPtr->Destroy();
+    interactions.RemoveDestroyed(player);
+    assert(player.heldObject == nullptr);
+    assert(!replacementPtr->IsOnSpatula());
+    assert(!replacementPtr->IsOnGrill());
+    assert(interactions.Contains(replacementPtr));
+    interactions.Clear(player);
+
+    // 設置されたトレイの削除後は、同じ作業台に別のトレイを置ける。
+    auto surface = std::make_unique<TrayPlacementSurface>(
+        Collider(glm::vec3(-1.0f), glm::vec3(1.0f)), glm::vec3(0.0f));
+    auto firstTray = std::make_unique<TrayPickup>(std::make_unique<Model>());
+    auto nextTray = std::make_unique<TrayPickup>(std::make_unique<Model>());
+    TrayPlacementSurface* surfacePtr = surface.get();
+    TrayPickup* firstTrayPtr = firstTray.get();
+    TrayPickup* nextTrayPtr = nextTray.get();
+    interactions.Add(std::move(surface));
+    interactions.Add(std::move(firstTray));
+    interactions.Add(std::move(nextTray));
+    player.heldObject = firstTrayPtr;
+    firstTrayPtr->UseOn(player, surfacePtr);
+    assert(player.heldObject == nullptr);
+    player.heldObject = nextTrayPtr;
+    assert(!surfacePtr->CanFocus(player));
+    firstTrayPtr->Destroy();
+    interactions.RemoveDestroyed(player);
+    assert(surfacePtr->CanFocus(player));
+    interactions.Clear(player);
+}

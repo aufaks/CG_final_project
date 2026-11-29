@@ -14,6 +14,7 @@ public:
     Collider GetWorldCollider() const override { return pickingBounds; }
     const Model& GetModel() const { return *model; }
     Model& GetModel() { return *model; }
+    std::shared_ptr<const Model> GetSharedModel() const { return model; }
     const glm::mat4& GetMatrix() const { return matrix; }
 
     virtual void Use(Player&) {} // 도구별 사용 동작은 파생 클래스에서 구현한다.
@@ -57,7 +58,7 @@ private:
         pickingBounds.min -= glm::vec3(0.01f, 0.06f, 0.01f);
         pickingBounds.max += glm::vec3(0.01f, 0.06f, 0.01f);
     }
-    std::unique_ptr<Model> model;
+    std::shared_ptr<Model> model;
     glm::mat4 matrix{1.0f};
     float dropScale = 1.0f;
     Collider pickingBounds;

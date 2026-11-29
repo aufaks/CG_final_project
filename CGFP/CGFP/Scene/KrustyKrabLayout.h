@@ -1,0 +1,48 @@
+#pragma once
+#include "Core/GL.h"
+#include "Cooking/IngredientTypes.h"
+#include <vector>
+
+// 집게리아 OBJ의 배치 정보. 좌표는 별도 표기하지 않으면 OBJ 원본 기준이다.
+namespace KrustyKrabLayout {
+inline constexpr const char* kMapPath = "obj/imported/krusty-krab-interior/Krusty_Krab_Interior.obj";
+inline constexpr float kMapDisplayScale = 600.0f;
+inline constexpr float kFloorY = -125.5f;
+inline const glm::vec3 kSpawnFeetInObj(-2576.7f, kFloorY, 2609.0f);
+inline constexpr float kSpawnYaw = -90.0f;
+inline const glm::vec3 kSquidwardFeetInObj(-2576.7f, -125.0f, 2595.4f);
+inline constexpr float kSquidwardYaw = 180.0f;
+inline const glm::vec3 kEntranceInObj(-2576.7f, kFloorY, 2557.5f);
+inline const glm::vec3 kCounterFrontInObj(-2576.7f, kFloorY, 2589.6f);
+inline constexpr float kSeatTopY = -122.45f;
+inline constexpr float kSeatRadius = 1.6f;
+inline const glm::vec3 kRackHook(-2559.415f, -113.885f, 2616.975f);
+inline constexpr float kBottleScale = 17.6f;
+inline const glm::vec3 kSaucePositions[] = { {-2559.55f, -121.72f, 2617.4f}, {-2559.55f, -121.72f, 2620.6f} };
+struct DoorLayout { glm::vec3 min, max, first, second; };
+inline const DoorLayout kHallDoor = { {-2593.2f,-125.6f,2600.2f}, {-2586.9f,-113.8f,2601.7f}, {-2590.0f,kFloorY,2597.8f}, {-2590.0f,kFloorY,2603.8f} };
+inline const DoorLayout kStorageDoor = { {-2585.2f,-125.6f,2628.6f}, {-2576.3f,-114.4f,2631.1f}, {-2580.8f,kFloorY,2626.6f}, {-2580.8f,kFloorY,2633.2f} };
+inline const glm::vec3 kGrillMin(-2579.93f,-125.23f,2601.89f), kGrillMax(-2573.53f,-121.89f,2605.39f);
+inline constexpr float kGrillX[] = { -2578.7f, -2576.7f, -2574.7f };
+inline constexpr float kGrillZ[] = { 2602.7f, 2604.1f };
+inline constexpr float kGrillY = -121.87f;
+inline const glm::vec3 kWorktopMin(-2584.77f,-125.47f,2601.39f), kWorktopMax(-2580.88f,-122.70f,2604.12f);
+inline const glm::vec3 kWorktopCenter(-2582.825f,-122.712f,2602.755f);
+inline const glm::vec3 kTrayStackPosition(-2591.13f,-121.72f,2627.5f);
+inline constexpr float kBoxLeftX = -2597.0f, kBoxRightX = -2558.0f, kBoxFirstZ = 2641.0f, kBoxSpacingZ = 9.0f;
+inline constexpr IngredientType kBoxTypes[] = { IngredientType::Bottom_Bun, IngredientType::Patty,
+    IngredientType::Lettuce, IngredientType::Cheese, IngredientType::Pickle,
+    IngredientType::Tomato, IngredientType::Onion, IngredientType::Top_Bun };
+
+struct SeatInObj { glm::vec2 seat; std::vector<glm::vec2> path; };
+struct TableInObj { glm::vec2 table; SeatInObj seats[2]; };
+inline const glm::vec2 kLeftAisle(-2584.0f,2587.0f), kRightAisle(-2569.5f,2587.0f);
+inline const std::vector<TableInObj> kTablesInObj = {
+    { { -2606.3f,2568.55f }, { { { -2601.6f,2567.0f }, { kLeftAisle, { -2585.0f,2566.0f } } }, { { -2610.7f,2570.6f }, { kLeftAisle, { -2585.0f,2563.0f }, { -2610.7f,2563.5f } } } } },
+    { { -2604.5f,2586.9f }, { { { -2599.7f,2587.9f }, { kLeftAisle } }, { { -2609.25f,2586.55f }, { kLeftAisle, { -2600.0f,2581.5f }, { -2611.5f,2581.5f } } } } },
+    { { -2592.8f,2575.85f }, { { { -2592.05f,2580.6f }, { kLeftAisle } }, { { -2593.1f,2570.9f }, { kLeftAisle, { -2586.5f,2571.0f } } } } },
+    { { -2560.75f,2575.1f }, { { { -2560.4f,2580.1f }, { kRightAisle } }, { { -2561.45f,2570.4f }, { kRightAisle, { -2566.5f,2571.0f } } } } },
+    { { -2549.1f,2567.9f }, { { { -2553.9f,2566.95f }, { kRightAisle, { -2568.0f,2566.0f } } }, { { -2544.4f,2568.35f }, { kRightAisle, { -2568.0f,2563.0f }, { -2544.4f,2562.5f } } } } },
+    { { -2546.95f,2585.8f }, { { { -2551.6f,2587.4f }, { kRightAisle } }, { { -2542.5f,2583.75f }, { kRightAisle, { -2550.0f,2580.5f }, { -2542.0f,2579.5f } } } } },
+};
+}

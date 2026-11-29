@@ -28,6 +28,9 @@ public:
         if (PlacePatty(*patty)) player.heldObject = nullptr;
         return true; // 그릴이 가득 차면 패티를 계속 들고 있는다.
     }
+    void OnObjectRemoving(const InteractableObject* object) override {
+        for (auto& patty : patties) if (patty == object) patty = nullptr;
+    }
 private:
     Collider bounds;
     std::vector<glm::vec3> positions;
@@ -49,7 +52,7 @@ public:
         } else if (auto* grill = dynamic_cast<Grill*>(target)) {
             if (grill->PlacePatty(*patty)) patty = nullptr;
         } else if (auto* tray = dynamic_cast<TrayPickup*>(target)) {
-            tray->AddIngredient(patty->GetModel(), patty->GetIngredient());
+            tray->AddIngredient(patty->GetSharedModel(), patty->GetIngredient());
             patty->AttachToTray();
             patty = nullptr;
         }
@@ -63,6 +66,12 @@ public:
         }
     }
     const IngredientPickup* GetPatty() const { return patty; }
+    void OnObjectRemoving(const InteractableObject* object) override {
+        if (patty == object) patty = nullptr;
+    }
+    void OnRemoved(Player& player) override {
+        if (patty) { patty->DropFromSpatula(player); patty = nullptr; }
+    }
     glm::mat4 PattyMatrix() const {
         const glm::vec3 min = patty->GetModel().GetBoundsMin();
         const glm::vec3 max = patty->GetModel().GetBoundsMax();

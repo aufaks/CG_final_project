@@ -12,4 +12,7 @@ public:
     virtual bool CanPickUp() const { return false; }
     virtual bool CanFocus(const Player&) const { return true; }
     virtual bool ReceiveItem(Player&, PickupObject&) { return false; }
+    // 삭제 직전 관리자가 호출해 다른 오브젝트를 가리키는 참조를 해제한다.
+    virtual void OnObjectRemoving(const InteractableObject*) {}
+    virtual void OnRemoved(Player&) {}
 };

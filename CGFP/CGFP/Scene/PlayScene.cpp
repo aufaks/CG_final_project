@@ -9,6 +9,7 @@
 #include "Object/PickupObject.h"
 #include "Object/Ray.h"
 #include "Render/ResourceManager.h"
+#include "Scene/KrustyKrabLayout.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +17,7 @@
 #include <vector>
 
 namespace {
-const char* kMapPath = "obj/imported/krusty-krab-interior/Krusty_Krab_Interior.obj";
+using namespace KrustyKrabLayout;
 const char* kSpatulaPath = "obj/imported/spatula-spongebob/SpatulaSpongebob.obj";
 const char* kTrayPath = "obj/imported/fast-food-tray/FastFoodTray.obj";
 const char* kIngredientModels[] = {
@@ -31,56 +32,11 @@ const char* kPlayerTexturePath = "obj/imported/spongebob-squarepants/textures/sp
 // 뼈대 애니메이션 모델 (Idle·Walk 클립). 없으면 위 OBJ로 그린다
 const char* kPlayerGltfPath = "obj/mixamo/anim/SpongeBob.gltf";
 
-// ObjectViewer와 같은 배치: 가장 긴 변을 2로 맞춘 뒤 600배
-constexpr float kMapDisplayScale = 600.0f;
-// 주방(계산대 뒤, x -2597~-2557, z 2601~2630) 그릴 앞에서 그릴과 주문 창구(-Z)를 바라보는 시작 위치 (OBJ 원본 좌표)
-const glm::vec3 kSpawnFeetInObj(-2576.7f, -125.5f, 2609.0f);
-constexpr float kSpawnYaw = -90.0f;
+// 캐릭터 크기와 상호작용 거리는 맵 배치와 분리된 게임 설정이다.
 constexpr float kPlayerHeight = 1.0f;
 constexpr float kInteractionDistance = 1.5f;
-
-// 징징이: 계산대(배 모양 Boat1Mtl, "ORDER HERE" 간판 아래) 가운데에서 정문(-Z) 쪽 손님을 바라본다
-// 모델·뼈대·애니메이션 클립은 tools/squidward_to_gltf.py가 squidwards-house/Mesh_0037.rip.obj에서 만든다
 const char* kSquidwardGltfPath = "obj/mixamo/anim/Squidward.gltf";
-const glm::vec3 kSquidwardFeetInObj(-2576.7f, -125.0f, 2595.4f);
-constexpr float kSquidwardYaw = 180.0f; // 모델 정면(코) +Z → -Z
 constexpr float kSquidwardHeight = 1.6f;
-
-// 손님 동선 (OBJ 원본 좌표). 바닥(초록 판자) 높이 -125.5, 정문은 -Z 쪽(z 2552~2555), 계산대(배) 앞면 z 2590.
-constexpr float kFloorY = -125.5f;
-const glm::vec3 kEntranceInObj(-2576.7f, kFloorY, 2557.5f);     // 정문 바로 안쪽
-const glm::vec3 kCounterFrontInObj(-2576.7f, kFloorY, 2589.6f); // 징징이 정면, 계산대 앞면 바로 앞
-// 통 의자(Barrel1Mtl) 윗면. 바닥 -125.48 ~ 윗면 -122.45, 반지름 1.6.
-// (-121.35는 테이블 윗면 높이라 쓰면 손님이 통 위로 떠 버린다)
-constexpr float kSeatTopY = -122.45f;
-constexpr float kSeatRadius = 1.6f; // 통 반지름 (OBJ)
-
-// 테이블 6개 (Kktable1Mtl), 테이블마다 양쪽에 통 의자(Barrel1Mtl) 2개. 손님은 빈 테이블의 두 의자 중 하나에 랜덤으로 앉는다.
-// 경유점은 계산대 줄(x -2576.7) 양옆으로 빠져서 다른 테이블을 피해 가고, 안쪽 의자는 테이블을 돌아서 간다.
-struct SeatInObj {
-    glm::vec2 seat;  // 통 의자 중심 (x, z)
-    std::vector<glm::vec2> path;
-};
-struct TableInObj {
-    glm::vec2 table; // 테이블 중심 (의자가 바라보는 방향)
-    SeatInObj seats[2];
-};
-const glm::vec2 kLeftAisle(-2584.0f, 2587.0f);  // 계산대 왼쪽(-X)으로 빠지는 지점
-const glm::vec2 kRightAisle(-2569.5f, 2587.0f); // 계산대 오른쪽(+X)으로 빠지는 지점
-const std::vector<TableInObj> kTablesInObj = {
-    { { -2606.3f, 2568.55f }, { { { -2601.6f, 2567.0f }, { kLeftAisle, { -2585.0f, 2566.0f } } },
-                                { { -2610.7f, 2570.6f }, { kLeftAisle, { -2585.0f, 2563.0f }, { -2610.7f, 2563.5f } } } } },
-    { { -2604.5f, 2586.9f }, { { { -2599.7f, 2587.9f }, { kLeftAisle } },
-                               { { -2609.25f, 2586.55f }, { kLeftAisle, { -2600.0f, 2581.5f }, { -2611.5f, 2581.5f } } } } },
-    { { -2592.8f, 2575.85f }, { { { -2592.05f, 2580.6f }, { kLeftAisle } },
-                                { { -2593.1f, 2570.9f }, { kLeftAisle, { -2586.5f, 2571.0f } } } } },
-    { { -2560.75f, 2575.1f }, { { { -2560.4f, 2580.1f }, { kRightAisle } },
-                                { { -2561.45f, 2570.4f }, { kRightAisle, { -2566.5f, 2571.0f } } } } },
-    { { -2549.1f, 2567.9f }, { { { -2553.9f, 2566.95f }, { kRightAisle, { -2568.0f, 2566.0f } } },
-                               { { -2544.4f, 2568.35f }, { kRightAisle, { -2568.0f, 2563.0f }, { -2544.4f, 2562.5f } } } } },
-    { { -2546.95f, 2585.8f }, { { { -2551.6f, 2587.4f }, { kRightAisle } },
-                                { { -2542.5f, 2583.75f }, { kRightAisle, { -2550.0f, 2580.5f }, { -2542.0f, 2579.5f } } } } },
-};
 
 // 주문표 UI (1280x720 기준 픽셀, 화면 높이 비율로 늘린다): 화면 위쪽에 하얀 종이가 왼쪽부터 쌓인다
 constexpr float kUIReferenceHeight = 720.0f;
@@ -177,9 +133,8 @@ void PlayScene::LoadMap() {
     glm::mat4 spatulaMatrix(1.0f);
     if (spatula->LoadObj(kSpatulaPath)) {
         // 기존 포크 자리에서 벽면과 평행하게 놓고, 손잡이가 위로 오도록 뒤집어 건다.
-        const glm::vec3 rackHookInObj(-2559.415f, -113.885f, 2616.975f);
         spatulaMatrix = mapMatrix *
-            glm::translate(glm::mat4(1.0f), rackHookInObj) *
+            glm::translate(glm::mat4(1.0f), kRackHook) *
             glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f)) *
             glm::rotate(glm::mat4(1.0f), glm::radians(180.0f), glm::vec3(0.0f, 0.0f, 1.0f)) *
             glm::scale(glm::mat4(1.0f), glm::vec3(7.5f));
@@ -205,44 +160,35 @@ void PlayScene::LoadMap() {
             std::cerr << "[PlayScene] 소스통 모델을 불러오지 못했습니다.\n";
             continue;
         }
-        constexpr float bottleScaleInObj = 17.6f;
-        const glm::vec3 position(-2559.55f, -121.72f, i == 0 ? 2617.4f : 2620.6f);
-        glm::mat4 bottleMatrix = mapMatrix * glm::translate(glm::mat4(1.0f), position) *
+        glm::mat4 bottleMatrix = mapMatrix * glm::translate(glm::mat4(1.0f), kSaucePositions[i]) *
             glm::rotate(glm::mat4(1.0f), glm::radians(180.0f), glm::vec3(0, 1, 0)) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(bottleScaleInObj));
+            glm::scale(glm::mat4(1.0f), glm::vec3(kBottleScale));
         interactions.Add(std::make_unique<IngredientPickup>(type, std::move(bottle), bottleMatrix,
-                                                            mapScale * bottleScaleInObj));
+                                                            mapScale * kBottleScale));
     }
     // z=2601 벽에 있는 주방 출입문. 보이는 문짝은 맵에 포함되어 있다.
     // 이 충돌 박스는 출입문만 감싸고, 두 좌표는 양쪽의 안전한 도착 위치다.
     interactions.Add(std::make_unique<Door>(
-        Collider(MapToWorld(glm::vec3(-2593.2f, -125.6f, 2600.2f)),
-                 MapToWorld(glm::vec3(-2586.9f, -113.8f, 2601.7f))),
-        MapToWorld(glm::vec3(-2590.0f, kFloorY, 2597.8f)),
-        MapToWorld(glm::vec3(-2590.0f, kFloorY, 2603.8f)),
+        Collider(MapToWorld(kHallDoor.min), MapToWorld(kHallDoor.max)),
+        MapToWorld(kHallDoor.first), MapToWorld(kHallDoor.second),
         map->GetKitchenHallDoorMesh()));
     // z=2630 벽에 있는 주방과 창고 사이 출입문.
     interactions.Add(std::make_unique<Door>(
-        Collider(MapToWorld(glm::vec3(-2585.2f, -125.6f, 2628.6f)),
-                 MapToWorld(glm::vec3(-2576.3f, -114.4f, 2631.1f))),
-        MapToWorld(glm::vec3(-2580.8f, kFloorY, 2626.6f)),
-        MapToWorld(glm::vec3(-2580.8f, kFloorY, 2633.2f)),
+        Collider(MapToWorld(kStorageDoor.min), MapToWorld(kStorageDoor.max)),
+        MapToWorld(kStorageDoor.first), MapToWorld(kStorageDoor.second),
         map->GetKitchenStorageDoorMesh()));
     SetupIngredientBoxes();
     SetupTrayStack();
     // 그릴 본체와 조리 면의 위치는 집게리아 OBJ 원본 좌표를 사용한다.
     std::vector<glm::vec3> grillPositions;
-    for (float x : { -2578.7f, -2576.7f, -2574.7f })
-        for (float z : { 2602.7f, 2604.1f })
-            grillPositions.push_back(MapToWorld(glm::vec3(x, -121.87f, z)));
+    for (float x : kGrillX)
+        for (float z : kGrillZ)
+            grillPositions.push_back(MapToWorld(glm::vec3(x, kGrillY, z)));
     interactions.Add(std::make_unique<Grill>(
-        Collider(MapToWorld(glm::vec3(-2579.93f, -125.23f, 2601.89f)),
-                 MapToWorld(glm::vec3(-2573.53f, -121.89f, 2605.39f))), std::move(grillPositions)));
+        Collider(MapToWorld(kGrillMin), MapToWorld(kGrillMax)), std::move(grillPositions)));
     // 그릴 왼쪽 조리대의 실제 메시 범위와 윗면 높이(OBJ 원본 좌표).
     interactions.Add(std::make_unique<TrayPlacementSurface>(
-        Collider(MapToWorld(glm::vec3(-2584.77f, -125.47f, 2601.39f)),
-                 MapToWorld(glm::vec3(-2580.88f, -122.70f, 2604.12f))),
-        MapToWorld(glm::vec3(-2582.825f, -122.712f, 2602.755f))));
+        Collider(MapToWorld(kWorktopMin), MapToWorld(kWorktopMax)), MapToWorld(kWorktopCenter)));
     squidward.Place(MapToWorld(kSquidwardFeetInObj), kSquidwardYaw);
     if (customersLoaded) SetupCustomers();
 
@@ -266,6 +212,7 @@ void PlayScene::Update(float deltaTime) {
     if (InputManager::GetKeyDown(GLFW_KEY_F)) customerManager.StartEatingAll();
     player.Update(deltaTime);
     interactions.Update(player, map && InputManager::IsCursorCaptured(), kInteractionDistance);
+    if (!interactions.Contains(spatulaPickup)) spatulaPickup = nullptr;
     for (const auto& object : interactions.Objects()) {
         if (auto* ingredient = dynamic_cast<IngredientPickup*>(object.get())) ingredient->Update(deltaTime);
     }
@@ -289,7 +236,7 @@ void PlayScene::SetupTrayStack() {
         return;
     }
     // 창고 문 오른쪽 탁자의 윗면 중앙, OBJ 원본 좌표 기준.
-    const glm::mat4 base = glm::translate(glm::mat4(1.0f), MapToWorld(glm::vec3(-2591.13f, -121.72f, 2627.5f)));
+    const glm::mat4 base = glm::translate(glm::mat4(1.0f), MapToWorld(kTrayStackPosition));
     interactions.Add(std::make_unique<TrayStack>(std::move(tray), base, [this] { pendingTray = true; }));
 }
 
@@ -309,14 +256,11 @@ void PlayScene::DispenseTray() {
 void PlayScene::SetupIngredientBoxes() {
     // 소스통을 제외한 재료 상자를 양쪽에 네 개씩 놓는다.
     ingredientBoxMesh = IngredientBox::CreateBoxMesh();
-    const IngredientType boxTypes[] = { IngredientType::Bottom_Bun, IngredientType::Patty,
-        IngredientType::Lettuce, IngredientType::Cheese, IngredientType::Pickle,
-        IngredientType::Tomato, IngredientType::Onion, IngredientType::Top_Bun };
     Texture* contentsTexture = ResourceManager::Get().GetTexture("obj/imported/burger-ingredients/IngredientBoxContents.png");
     for (int i = 0; i < 8; ++i) {
-        const auto type = boxTypes[i];
-        const glm::vec3 position = MapToWorld(glm::vec3(i < 4 ? -2597.0f : -2558.0f,
-                                                        kFloorY, 2641.0f + (i % 4) * 9.0f)) + glm::vec3(0, 0.25f, 0);
+        const auto type = kBoxTypes[i];
+        const glm::vec3 position = MapToWorld(glm::vec3(i < 4 ? kBoxLeftX : kBoxRightX,
+                                                        kFloorY, kBoxFirstZ + (i % 4) * kBoxSpacingZ)) + glm::vec3(0, 0.25f, 0);
         interactions.Add(std::make_unique<IngredientBox>(type, position, ingredientBoxMesh.get(), contentsTexture,
             [this](IngredientType selected) { pendingIngredient = selected; }));
     }

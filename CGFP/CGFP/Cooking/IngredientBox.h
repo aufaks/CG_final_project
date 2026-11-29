@@ -35,7 +35,7 @@ public:
         onSpatula = false;
         SetWorldMatrix(glm::translate(glm::mat4(1.0f), position));
     }
-    void AttachToTray() { onSpatula = false; attached = true; }
+    void AttachToTray() { onSpatula = false; attached = true; Destroy(); }
     bool IsOnSpatula() const { return onSpatula; }
     void Update(float deltaTime) override {
         if (onGrill && ingredient.AdvanceCooking(deltaTime)) UpdatePattyColor();
@@ -50,8 +50,8 @@ public:
             tray->AddSauce(GetType());
             return;
         }
-        tray->AddIngredient(GetModel(), ingredient);
-        attached = true;
+        tray->AddIngredient(GetSharedModel(), ingredient);
+        AttachToTray();
         player.heldObject = nullptr;
     }
     void UpdateHeld(const Player& player) override {

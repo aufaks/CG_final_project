@@ -2,6 +2,7 @@
 #include "Object/PickupObject.h"
 #include "Object/Ray.h"
 #include "Core/InputManager.h"
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -9,10 +10,30 @@
 class InteractionSystem {
 public:
     void Add(std::unique_ptr<InteractableObject> object) { objects.push_back(std::move(object)); }
-    void Clear(Player& player) { focused = nullptr; player.heldObject = nullptr; objects.clear(); }
+    void Clear(Player& player) {
+        for (auto& object : objects) object->Destroy();
+        RemoveDestroyed(player);
+    }
+    bool Contains(const InteractableObject* object) const {
+        return object && std::any_of(objects.begin(), objects.end(),
+            [object](const auto& entry) { return entry.get() == object && !entry->IsDestroyed(); });
+    }
+    // 모든 참조에 삭제를 먼저 알린 뒤 실제 메모리를 해제한다.
+    void RemoveDestroyed(Player& player) {
+        for (const auto& removed : objects) {
+            if (!removed->IsDestroyed()) continue;
+            if (focused == removed.get()) focused = nullptr;
+            if (player.heldObject == removed.get()) player.heldObject = nullptr;
+            for (const auto& observer : objects) observer->OnObjectRemoving(removed.get());
+        }
+        for (const auto& removed : objects) if (removed->IsDestroyed()) removed->OnRemoved(player);
+        objects.erase(std::remove_if(objects.begin(), objects.end(),
+            [](const auto& object) { return object->IsDestroyed(); }), objects.end());
+    }
     InteractableObject* Focused() const { return focused; }
     const std::vector<std::unique_ptr<InteractableObject>>& Objects() const { return objects; }
     void Update(Player& player, bool active, float distance) {
+        RemoveDestroyed(player);
         focused = nullptr;
         if (!active) return;
         const Ray ray = Ray::FromCamera(player.camera);
@@ -29,6 +50,7 @@ public:
         if (held && InputManager::GetKeyDown(GLFW_KEY_Q)) {
             held->Drop(player);
             focused = nullptr;
+            RemoveDestroyed(player);
             return;
         }
         if (focused && !focused->CanPickUp() && InputManager::GetKeyDown(GLFW_KEY_E)) focused->OnInteract(player);
@@ -41,6 +63,7 @@ public:
         }
         held = dynamic_cast<PickupObject*>(player.heldObject);
         if (held) held->UpdateHeld(player);
+        RemoveDestroyed(player);
     }
 private:
     std::vector<std::unique_ptr<InteractableObject>> objects;

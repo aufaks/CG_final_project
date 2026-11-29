@@ -52,6 +52,7 @@ public:
         return glm::translate(glm::mat4(1.0f), topCenter + glm::vec3(0, 0.005f - tray.GetBoundsMin().y, 0));
     }
     void SetPlaced(TrayPickup* tray) { placed = tray; }
+    void OnObjectRemoving(const InteractableObject* object) override;
 private:
     Collider bounds;
     glm::vec3 topCenter;
@@ -69,17 +70,16 @@ public:
         return Collider::FromLocalBounds(min, max, GetMatrix());
     }
     const BurgerData& GetBurgerData() const { return burger; }
-    void AddIngredient(const Model& model, const Ingredient& ingredient) {
-        AddLayer(&model, ingredient, nullptr);
+    void AddIngredient(std::shared_ptr<const Model> model, const Ingredient& ingredient) {
+        AddLayer(std::move(model), ingredient);
     }
     bool AddSauce(IngredientType type) {
-        auto sauce = std::make_unique<Model>();
+        auto sauce = std::make_shared<Model>();
         const char* path = type == IngredientType::Ketchup
             ? "obj/imported/burger-ingredients/KetchupPoured.obj"
             : "obj/imported/burger-ingredients/MustardPoured.obj";
         if (!sauce->LoadObj(path)) return false;
-        const Model* model = sauce.get();
-        AddLayer(model, Ingredient(type), std::move(sauce));
+        AddLayer(std::move(sauce), Ingredient(type));
         return true;
     }
     void DrawContents(ShaderManager& shaders, const glm::vec3& camera) const {
@@ -119,12 +119,11 @@ public:
     }
 private:
     struct Layer {
-        const Model* model = nullptr; // 일반 재료는 상호작용 배열이 소유한다.
-        std::unique_ptr<Model> sauce; // 뿌려진 소스는 트레이가 소유한다.
+        std::shared_ptr<const Model> model; // 재료 오브젝트가 사라져도 모델은 트레이가 보관한다.
         IngredientType type = IngredientType::Bottom_Bun;
         glm::mat4 localMatrix{1.0f};
     };
-    void AddLayer(const Model* model, const Ingredient& ingredient, std::unique_ptr<Model> owned) {
+    void AddLayer(std::shared_ptr<const Model> model, const Ingredient& ingredient) {
         const IngredientType type = ingredient.GetType();
         const glm::vec3 min = model->GetBoundsMin();
         const glm::vec3 max = model->GetBoundsMax();
@@ -152,8 +151,7 @@ private:
         const float y = stackTop + gap - min.y * heightScale;
         const glm::vec3 center((min.x + max.x) * 0.5f, 0.0f, (min.z + max.z) * 0.5f);
         Layer layer;
-        layer.model = model;
-        layer.sauce = std::move(owned);
+        layer.model = std::move(model);
         layer.type = type;
         layer.localMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(-center.x, y, -center.z)) *
             glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, heightScale, 1.0f));
@@ -170,4 +168,8 @@ private:
 inline bool TrayPlacementSurface::CanFocus(const Player& player) const {
     if (!dynamic_cast<TrayPickup*>(player.heldObject)) return false;
     return !placed || placed == player.heldObject || !placed->GetWorldCollider().Intersects(bounds);
+}
+
+inline void TrayPlacementSurface::OnObjectRemoving(const InteractableObject* object) {
+    if (placed == object) placed = nullptr;
 }
