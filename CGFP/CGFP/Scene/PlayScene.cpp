@@ -11,6 +11,8 @@
 #include "Object/Ray.h"
 #include "Render/ResourceManager.h"
 #include "Scene/KrustyKrabLayout.h"
+#include "Scene/SceneManager.h"
+#include "Scene/TitleScene.h"
 
 #include <algorithm>
 #include <cmath>
@@ -261,6 +263,32 @@ void PlayScene::SetupCollisions() {
 }
 
 void PlayScene::Update(float deltaTime) {
+    if (InputManager::GetKeyDown(GLFW_KEY_ESCAPE)) {
+        if (paused) {
+            paused = false;
+            InputManager::SetCursorCaptured(cursorCapturedBeforePause);
+        } else {
+            cursorCapturedBeforePause = InputManager::IsCursorCaptured();
+            paused = true;
+            pauseMenu.Reset();
+            InputManager::SetCursorCaptured(false);
+        }
+        return;
+    }
+    if (paused) {
+        int width = 0, height = 0;
+        if (InputManager::GetWindow()) glfwGetFramebufferSize(InputManager::GetWindow(), &width, &height);
+        const auto action = pauseMenu.Update(width, height);
+        if (action == PauseMenu::Action::Resume) {
+            paused = false;
+            InputManager::SetCursorCaptured(cursorCapturedBeforePause);
+        } else if (action == PauseMenu::Action::Title && sceneManager) {
+            sceneManager->ChangeScene(std::make_unique<TitleScene>());
+        } else if (action == PauseMenu::Action::Quit && sceneManager) {
+            sceneManager->RequestQuit();
+        }
+        return;
+    }
     if (!loadRequested) {
         loadRequested = true;
         return;
@@ -374,7 +402,14 @@ void PlayScene::DispenseIngredient(IngredientType type) {
 void PlayScene::Render() {
     glClearColor(kClearColor.r, kClearColor.g, kClearColor.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-    if (!map) return;
+    if (!map) {
+        if (paused && InputManager::GetWindow()) {
+            int width = 0, height = 0;
+            glfwGetFramebufferSize(InputManager::GetWindow(), &width, &height);
+            pauseMenu.Draw(ui, width, height);
+        }
+        return;
+    }
 
     int width = 0;
     int height = 0;
@@ -513,6 +548,7 @@ void PlayScene::Render() {
 
     DrawOrderTickets(width, height);
     if (player.IsFirstPerson()) DrawCrosshair(width, height);
+    if (paused) pauseMenu.Draw(ui, width, height);
 }
 
 void PlayScene::DrawCrosshair(int width, int height) {

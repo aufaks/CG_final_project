@@ -9,6 +9,7 @@
 #include "Render/Model.h"
 #include "Render/UI.h"
 #include "Scene/Scene.h"
+#include "Scene/PauseMenu.h"
 
 #include <memory>
 #include <optional>
@@ -49,6 +50,7 @@ private:
     OrderManager orderManager;
     CustomerManager customerManager;
     UI ui;
+    PauseMenu pauseMenu;
     InteractionSystem interactions;
     PickupObject* spatulaPickup = nullptr; // interactables가 소유하는 동안에만 유효
     std::optional<IngredientType> pendingIngredient;
@@ -58,4 +60,6 @@ private:
     bool customersLoaded = false;
     bool loadRequested = false; // 첫 프레임은 화면을 먼저 그리고, 다음 Update에서 맵을 읽는다
     bool loadAttempted = false;
+    bool paused = false;
+    bool cursorCapturedBeforePause = true;
 };

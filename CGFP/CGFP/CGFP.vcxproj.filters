@@ -131,6 +131,9 @@
     <ClInclude Include="Scene\PlayScene.h">
       <Filter>씬</Filter>
     </ClInclude>
+    <ClInclude Include="Scene\PauseMenu.h">
+      <Filter>씬</Filter>
+    </ClInclude>
     <ClInclude Include="Scene\KrustyKrabLayout.h">
       <Filter>씬</Filter>
     </ClInclude>

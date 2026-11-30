@@ -171,6 +171,7 @@
     <ClInclude Include="Scene\CutsceneScene.h" />
     <ClInclude Include="Scene\EndingScene.h" />
     <ClInclude Include="Scene\PlayScene.h" />
+    <ClInclude Include="Scene\PauseMenu.h" />
     <ClInclude Include="Scene\KrustyKrabLayout.h" />
     <ClInclude Include="Scene\Scene.h" />
     <ClInclude Include="Scene\SceneManager.h" />
