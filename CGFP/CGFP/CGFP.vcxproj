@@ -171,6 +171,7 @@
     <ClInclude Include="Scene\CutsceneScene.h" />
     <ClInclude Include="Scene\EndingScene.h" />
     <ClInclude Include="Scene\PlayScene.h" />
+    <ClInclude Include="Scene\PauseMenu.h" />
     <ClInclude Include="Scene\KrustyKrabLayout.h" />
     <ClInclude Include="Scene\Scene.h" />
     <ClInclude Include="Scene\SceneManager.h" />
@@ -205,6 +206,7 @@
     <ClInclude Include="Cooking\BurgerData.h" />
     <ClInclude Include="Cooking\IngredientBox.h" />
     <ClInclude Include="Cooking\TrayStack.h" />
+    <ClInclude Include="Cooking\CupStack.h" />
     <ClInclude Include="Cooking\Plate.h" />
     <ClInclude Include="Cooking\Seat.h" />
     <ClInclude Include="Order\CustomerManager.h" />

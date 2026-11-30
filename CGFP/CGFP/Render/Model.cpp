@@ -130,6 +130,7 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
     std::vector<FaceIndex> face;
     std::vector<MeshVertex> kitchenHallDoorVertices;
     std::vector<MeshVertex> kitchenStorageDoorVertices;
+    std::vector<MeshVertex> kitchenOfficeDoorVertices;
 
     const char* cursor = contents.data();
     const char* const fileEnd = cursor + contents.size();
@@ -191,7 +192,9 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
                 const glm::vec3 centroid = (a + positions[tri[1].position] + positions[tri[2].position]) / 3.0f;
                 const bool kitchenHallDoor = krustyKrab && KrustyKrabRules::HallDoor(currentMaterial, centroid);
                 const bool kitchenStorageDoor = krustyKrab && KrustyKrabRules::StorageDoor(currentMaterial);
-                const bool hiddenClutter = krustyKrab && (KrustyKrabRules::ReplacedFork(currentMaterial, centroid) ||
+                const bool kitchenOfficeDoor = krustyKrab && KrustyKrabRules::OfficeDoor(currentMaterial, centroid);
+                const bool hiddenClutter = krustyKrab && (KrustyKrabRules::RemovedKitchenCabinet(currentMaterial) ||
+                    KrustyKrabRules::ReplacedFork(currentMaterial, centroid) ||
                     KrustyKrabRules::ReplacedSauceBottles(currentMaterial, centroid) ||
                     KrustyKrabRules::WarehouseClutter(currentMaterial, centroid));
                 glm::vec3 faceNormal = glm::cross(positions[tri[1].position] - a, positions[tri[2].position] - a);
@@ -205,6 +208,7 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
                     if (!hiddenClutter) bucket->push_back(v);
                     if (kitchenHallDoor) kitchenHallDoorVertices.push_back(v);
                     if (kitchenStorageDoor) kitchenStorageDoorVertices.push_back(v);
+                    if (kitchenOfficeDoor) kitchenOfficeDoorVertices.push_back(v);
                 }
             }
         }
@@ -229,10 +233,18 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
         kitchenStorageDoorMesh = std::make_unique<Mesh>();
         kitchenStorageDoorMesh->Upload(kitchenStorageDoorVertices, indices);
     }
+    kitchenOfficeDoorMesh.reset();
+    if (!kitchenOfficeDoorVertices.empty()) {
+        std::vector<uint32_t> indices(kitchenOfficeDoorVertices.size());
+        for (uint32_t i = 0; i < indices.size(); ++i) indices[i] = i;
+        kitchenOfficeDoorMesh = std::make_unique<Mesh>();
+        kitchenOfficeDoorMesh->Upload(kitchenOfficeDoorVertices, indices);
+    }
 
     parts.clear();
     for (const std::string& name : materialOrder) {
         std::vector<MeshVertex>& vertices = buckets[name];
+        if (vertices.empty()) continue;
         std::vector<uint32_t> indices(vertices.size());
         for (uint32_t i = 0; i < indices.size(); ++i) indices[i] = i;
 

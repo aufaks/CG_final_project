@@ -1,5 +1,8 @@
 #include "Object/InteractionSystem.h"
 #include "Cooking/Grill.h"
+#include "Cooking/CupStack.h"
+#include "Object/Door.h"
+#include "Scene/KrustyKrabLayout.h"
 
 #include <cassert>
 #include <memory>
@@ -8,6 +11,7 @@
 Player::Player() = default;
 Player::~Player() = default;
 void Player::Update(float) {}
+void Player::Teleport(const glm::vec3& feetPosition) { transform.position = feetPosition; }
 void Player::Render(ShaderManager&) const {}
 void Object::Render(ShaderManager&) const {}
 Collider Object::GetWorldCollider() const { return {}; }
@@ -37,6 +41,44 @@ private:
 
 int main() {
     Player player;
+    // 컵 더미는 트레이처럼 선택하면 꺼내기 요청을 보내고, 컵은 들 수 있다.
+    int cupsRequested = 0;
+    CupStack cupStack(std::make_unique<Model>(), glm::mat4(1.0f), [&] { ++cupsRequested; });
+    cupStack.OnPrimaryInteract(player);
+    assert(cupsRequested == 1);
+    CupPickup cup(std::make_unique<Model>());
+    cup.OnInteract(player);
+    assert(player.heldObject == &cup);
+    TrayPickup cupTray(std::make_unique<Model>());
+    cup.UseOn(player, &cupTray);
+    assert(player.heldObject == nullptr);
+    assert(cup.GetTray() == &cupTray && cupTray.GetCup() == &cup);
+    assert(std::abs(cup.GetMatrix()[3].x - TrayPickup::kCupOffsetX) < 0.001f);
+    assert(std::abs(cup.GetMatrix()[3].z - TrayPickup::kCupOffsetZ) < 0.001f);
+    assert(TrayPickup::kBurgerOffsetX < 0 && TrayPickup::kCupOffsetZ < 0);
+    assert(cupTray.GetBurgerData().IsEmpty());
+    TrayPlacementSurface cupSurface(Collider(glm::vec3(-10), glm::vec3(10)), glm::vec3(2, 0, 0));
+    player.heldObject = &cupTray;
+    cupTray.UseOn(player, &cupSurface);
+    cup.Update(0.01f);
+    assert(player.heldObject == nullptr && std::abs(cup.GetMatrix()[3].x - (2.0f + TrayPickup::kCupOffsetX)) < 0.001f);
+    CupPickup secondCup(std::make_unique<Model>());
+    player.heldObject = &secondCup;
+    secondCup.UseOn(player, &cupTray);
+    assert(player.heldObject == &secondCup && cupTray.GetCup() == &cup);
+    assert(!cup.CanFocus(player));
+    player.heldObject = nullptr;
+    cup.OnInteract(player);
+    assert(player.heldObject == &cup && cup.GetTray() == nullptr && cupTray.GetCup() == nullptr);
+    player.heldObject = nullptr;
+    // 사장실 문 하나를 양쪽에서 사용하면 반대편으로 이동한다.
+    const auto& office = KrustyKrabLayout::kOfficeDoor;
+    Door officeDoor(Collider(office.min, office.max), office.first, office.second, nullptr);
+    player.transform.position = office.first;
+    officeDoor.OnInteract(player);
+    assert(player.transform.position == office.second);
+    officeDoor.OnInteract(player);
+    assert(player.transform.position == office.first);
     // 놓은 위치에서 낙하하고 바닥에 멈추며 다시 집을 수 있다.
     auto fallingItem = std::make_unique<PickupObject>(std::make_unique<Model>(), glm::mat4(1.0f));
     const glm::mat4 hand = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 0.0f));

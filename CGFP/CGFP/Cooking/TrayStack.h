@@ -8,35 +8,35 @@
 // 탁자에 쌓인 쟁반 더미. 빈손으로 선택하면 쟁반 하나를 꺼낸다.
 class TrayStack : public InteractableObject {
 public:
-    TrayStack(std::unique_ptr<Model> tray, const glm::mat4& base, std::function<void()> dispense)
-        : tray(std::move(tray)), base(base), dispense(std::move(dispense)) {}
+    TrayStack(std::unique_ptr<Model> tray, const glm::mat4& base, std::function<void()> dispense,
+              int count = 4, float spacing = 0.051f)
+        : tray(std::move(tray)), base(base), dispense(std::move(dispense)), count(count), spacing(spacing) {}
 
     Collider GetWorldCollider() const override {
         const glm::vec3 min = tray->GetBoundsMin() - glm::vec3(0.04f, 0.03f, 0.04f);
-        const glm::vec3 max = tray->GetBoundsMax() + glm::vec3(0.04f, (kCount - 1) * kSpacing + 0.03f, 0.04f);
+        const glm::vec3 max = tray->GetBoundsMax() + glm::vec3(0.04f, (count - 1) * spacing + 0.03f, 0.04f);
         return Collider::FromLocalBounds(min, max, base);
     }
     void OnPrimaryInteract(Player&) override { if (dispense) dispense(); }
     const Model& GetModel() const { return *tray; }
     const glm::mat4& GetMatrix() const { return base; }
     void Draw(ShaderManager& shaders, const glm::vec3& camera) const {
-        for (int i = 0; i < kCount; ++i)
+        for (int i = 0; i < count; ++i)
             tray->Draw(shaders, Layer(i), camera);
     }
     void DrawGeometry(ShaderManager& shaders, const glm::mat4& transform) const {
-        for (int i = 0; i < kCount; ++i) {
-            shaders.SetMat4("uModel", transform * glm::translate(glm::mat4(1.0f), glm::vec3(0, i * kSpacing, 0)));
+        for (int i = 0; i < count; ++i) {
+            shaders.SetMat4("uModel", transform * glm::translate(glm::mat4(1.0f), glm::vec3(0, i * spacing, 0)));
             tray->DrawGeometry();
         }
     }
-    static constexpr int kCount = 4;
-    // 쟁반의 높이 0.05보다 약간 넓게 두어 표면이 겹쳐 깜빡이지 않게 한다.
-    static constexpr float kSpacing = 0.051f;
 private:
-    glm::mat4 Layer(int i) const { return base * glm::translate(glm::mat4(1.0f), glm::vec3(0, i * kSpacing, 0)); }
+    glm::mat4 Layer(int i) const { return base * glm::translate(glm::mat4(1.0f), glm::vec3(0, i * spacing, 0)); }
     std::unique_ptr<Model> tray;
     glm::mat4 base{1.0f};
     std::function<void()> dispense;
+    int count;
+    float spacing;
 };
 
 class TrayPickup;
@@ -62,6 +62,10 @@ private:
 // 트레이의 넓은 윗면이 1인칭 화면에서 보이도록 기울인다.
 class TrayPickup : public PickupObject {
 public:
+    // 트레이 기준으로 버거는 왼쪽, 음료는 오른쪽 위에 둔다.
+    static constexpr float kBurgerOffsetX = -0.06f;
+    static constexpr float kCupOffsetX = 0.13f;
+    static constexpr float kCupOffsetZ = -0.065f;
     explicit TrayPickup(std::unique_ptr<Model> model) : PickupObject(std::move(model), glm::mat4(1.0f)) {}
     Collider GetWorldCollider() const override {
         glm::vec3 min = GetModel().GetBoundsMin() - glm::vec3(0.01f, 0.06f, 0.01f);
@@ -70,6 +74,14 @@ public:
         return Collider::FromLocalBounds(min, max, GetMatrix());
     }
     const BurgerData& GetBurgerData() const { return burger; }
+    PickupObject* GetCup() const { return cup; }
+    bool SetCup(PickupObject* value) {
+        if (!value || cup) return false;
+        cup = value;
+        return true;
+    }
+    void RemoveCup(const PickupObject* value) { if (cup == value) cup = nullptr; }
+    void OnObjectRemoving(const InteractableObject* object) override { if (cup == object) cup = nullptr; }
     void AddIngredient(std::shared_ptr<const Model> model, const Ingredient& ingredient) {
         AddLayer(std::move(model), ingredient);
     }
@@ -142,7 +154,7 @@ private:
         Layer layer;
         layer.model = std::move(model);
         layer.type = type;
-        layer.localMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(-center.x, y, -center.z)) *
+        layer.localMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(kBurgerOffsetX - center.x, y, -center.z)) *
             glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, heightScale, 1.0f));
         // 채소는 다음 재료에 살짝 눌리고, 평면 소스는 높이를 거의 차지하지 않는다.
         stackTop += gap + (sauce ? 0.0f : (max.y - min.y) * heightScale * heightContribution);
@@ -151,6 +163,7 @@ private:
     }
     std::vector<Layer> layers;
     BurgerData burger;
+    PickupObject* cup = nullptr; // 상호작용 배열이 소유한다.
     float stackTop = 0.018f; // 쟁반 안쪽 바닥 높이
 };
 

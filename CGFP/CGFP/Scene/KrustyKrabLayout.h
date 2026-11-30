@@ -22,6 +22,7 @@ inline const glm::vec3 kSaucePositions[] = { {-2559.55f, -121.72f, 2617.4f}, {-2
 struct DoorLayout { glm::vec3 min, max, first, second; };
 inline const DoorLayout kHallDoor = { {-2593.2f,-125.6f,2600.2f}, {-2586.9f,-113.8f,2601.7f}, {-2590.0f,kFloorY,2597.8f}, {-2590.0f,kFloorY,2603.8f} };
 inline const DoorLayout kStorageDoor = { {-2585.2f,-125.6f,2628.6f}, {-2576.3f,-114.4f,2631.1f}, {-2580.8f,kFloorY,2626.6f}, {-2580.8f,kFloorY,2633.2f} };
+inline const DoorLayout kOfficeDoor = { {-2558.1f,-125.6f,2604.0f}, {-2557.0f,-113.8f,2610.1f}, {-2560.6f,kFloorY,2607.0f}, {-2554.2f,kFloorY,2607.0f} };
 inline const glm::vec3 kGrillMin(-2579.93f,-125.23f,2601.89f), kGrillMax(-2573.53f,-121.89f,2605.39f);
 inline constexpr float kGrillX[] = { -2578.7f, -2576.7f, -2574.7f };
 inline constexpr float kGrillZ[] = { 2602.7f, 2604.1f };
@@ -29,6 +30,7 @@ inline constexpr float kGrillY = -121.87f;
 inline const glm::vec3 kWorktopMin(-2584.77f,-125.47f,2601.39f), kWorktopMax(-2580.88f,-122.70f,2604.12f);
 inline const glm::vec3 kWorktopCenter(-2582.825f,-122.712f,2602.755f);
 inline const glm::vec3 kTrayStackPosition(-2591.13f,-121.72f,2627.5f);
+inline const glm::vec3 kCupStackPosition(-2588.4f,-121.72f,2627.5f);
 inline constexpr float kBoxLeftX = -2597.0f, kBoxRightX = -2558.0f, kBoxFirstZ = 2641.0f, kBoxSpacingZ = 9.0f;
 inline constexpr IngredientType kBoxTypes[] = { IngredientType::Bottom_Bun, IngredientType::Patty,
     IngredientType::Lettuce, IngredientType::Cheese, IngredientType::Pickle,
@@ -51,13 +53,20 @@ inline constexpr CollisionRect kCollisionRects[] = {
     {-2581.0f,2589.9f,-2572.5f,2600.7f},
     {-2584.77f,2601.39f,-2580.88f,2604.12f}, {-2579.93f,2601.89f,-2573.53f,2605.39f},
     {-2572.63f,2601.11f,-2568.48f,2605.28f}, {-2561.26f,2613.91f,-2557.73f,2624.67f},
-    {-2597.1f,2610.5f,-2592.5f,2616.0f}, {-2595.58f,2625.34f,-2586.68f,2629.8f},
+    {-2595.58f,2625.34f,-2586.68f,2629.8f},
     {-2570.93f,2625.07f,-2562.95f,2629.58f}, {-2575.5f,2625.6f,-2571.6f,2629.4f},
     // 홀 기둥과 창고의 상자 더미
     {-2604.1f,2578.1f,-2600.8f,2581.4f}, {-2552.6f,2578.1f,-2549.3f,2581.4f},
     {-2607.1f,2645.0f,-2602.0f,2673.0f}, {-2607.1f,2678.0f,-2601.5f,2688.5f},
     {-2553.0f,2635.0f,-2547.7f,2659.0f}, {-2553.0f,2668.0f,-2547.7f,2688.5f},
     {-2578.0f,2684.0f,-2553.0f,2688.5f}
+};
+
+// 사장실 외곽. 주방과의 경계는 기존 주방 벽 충돌체를 공유한다.
+inline constexpr CollisionRect kOfficeCollisionRects[] = {
+    {-2557.2f,2600.7f,-2534.3f,2601.2f},
+    {-2535.0f,2601.2f,-2534.3f,2630.0f},
+    {-2557.2f,2629.7f,-2534.3f,2630.1f}
 };
 
 struct SeatInObj { glm::vec2 seat; std::vector<glm::vec2> path; };

@@ -131,6 +131,9 @@
     <ClInclude Include="Scene\PlayScene.h">
       <Filter>씬</Filter>
     </ClInclude>
+    <ClInclude Include="Scene\PauseMenu.h">
+      <Filter>씬</Filter>
+    </ClInclude>
     <ClInclude Include="Scene\KrustyKrabLayout.h">
       <Filter>씬</Filter>
     </ClInclude>
@@ -219,6 +222,9 @@
       <Filter>요리</Filter>
     </ClInclude>
     <ClInclude Include="Cooking\IngredientBox.h">
+      <Filter>요리</Filter>
+    </ClInclude>
+    <ClInclude Include="Cooking\CupStack.h">
       <Filter>요리</Filter>
     </ClInclude>
     <ClInclude Include="Cooking\Plate.h">
