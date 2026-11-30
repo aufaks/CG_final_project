@@ -30,6 +30,7 @@ inline constexpr float kGrillY = -121.87f;
 inline const glm::vec3 kWorktopMin(-2584.77f,-125.47f,2601.39f), kWorktopMax(-2580.88f,-122.70f,2604.12f);
 inline const glm::vec3 kWorktopCenter(-2582.825f,-122.712f,2602.755f);
 inline const glm::vec3 kTrayStackPosition(-2591.13f,-121.72f,2627.5f);
+inline const glm::vec3 kCupStackPosition(-2588.4f,-121.72f,2627.5f);
 inline constexpr float kBoxLeftX = -2597.0f, kBoxRightX = -2558.0f, kBoxFirstZ = 2641.0f, kBoxSpacingZ = 9.0f;
 inline constexpr IngredientType kBoxTypes[] = { IngredientType::Bottom_Bun, IngredientType::Patty,
     IngredientType::Lettuce, IngredientType::Cheese, IngredientType::Pickle,
@@ -52,7 +53,7 @@ inline constexpr CollisionRect kCollisionRects[] = {
     {-2581.0f,2589.9f,-2572.5f,2600.7f},
     {-2584.77f,2601.39f,-2580.88f,2604.12f}, {-2579.93f,2601.89f,-2573.53f,2605.39f},
     {-2572.63f,2601.11f,-2568.48f,2605.28f}, {-2561.26f,2613.91f,-2557.73f,2624.67f},
-    {-2597.1f,2610.5f,-2592.5f,2616.0f}, {-2595.58f,2625.34f,-2586.68f,2629.8f},
+    {-2595.58f,2625.34f,-2586.68f,2629.8f},
     {-2570.93f,2625.07f,-2562.95f,2629.58f}, {-2575.5f,2625.6f,-2571.6f,2629.4f},
     // 홀 기둥과 창고의 상자 더미
     {-2604.1f,2578.1f,-2600.8f,2581.4f}, {-2552.6f,2578.1f,-2549.3f,2581.4f},

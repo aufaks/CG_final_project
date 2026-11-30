@@ -193,7 +193,8 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
                 const bool kitchenHallDoor = krustyKrab && KrustyKrabRules::HallDoor(currentMaterial, centroid);
                 const bool kitchenStorageDoor = krustyKrab && KrustyKrabRules::StorageDoor(currentMaterial);
                 const bool kitchenOfficeDoor = krustyKrab && KrustyKrabRules::OfficeDoor(currentMaterial, centroid);
-                const bool hiddenClutter = krustyKrab && (KrustyKrabRules::ReplacedFork(currentMaterial, centroid) ||
+                const bool hiddenClutter = krustyKrab && (KrustyKrabRules::RemovedKitchenCabinet(currentMaterial) ||
+                    KrustyKrabRules::ReplacedFork(currentMaterial, centroid) ||
                     KrustyKrabRules::ReplacedSauceBottles(currentMaterial, centroid) ||
                     KrustyKrabRules::WarehouseClutter(currentMaterial, centroid));
                 glm::vec3 faceNormal = glm::cross(positions[tri[1].position] - a, positions[tri[2].position] - a);
@@ -243,6 +244,7 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
     parts.clear();
     for (const std::string& name : materialOrder) {
         std::vector<MeshVertex>& vertices = buckets[name];
+        if (vertices.empty()) continue;
         std::vector<uint32_t> indices(vertices.size());
         for (uint32_t i = 0; i < indices.size(); ++i) indices[i] = i;
 

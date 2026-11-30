@@ -5,6 +5,7 @@
 #include "Cooking/IngredientBox.h"
 #include "Cooking/Grill.h"
 #include "Cooking/TrayStack.h"
+#include "Cooking/CupStack.h"
 #include "Object/Door.h"
 #include "Object/PickupObject.h"
 #include "Object/Ray.h"
@@ -20,6 +21,7 @@ namespace {
 using namespace KrustyKrabLayout;
 const char* kSpatulaPath = "obj/imported/spatula-spongebob/SpatulaSpongebob.obj";
 const char* kTrayPath = "obj/imported/fast-food-tray/FastFoodTray.obj";
+const char* kCupPath = "obj/props/coke/coke-cup.obj";
 const char* kIngredientModels[] = {
     "BottomBun.obj", "Patty.obj", "Lettuce.obj", "Cheese.obj", "Pickle.obj",
     "Tomato.obj", "Onion.obj", "KetchupBottle.obj", "MustardBottle.obj", "TopBun.obj"
@@ -76,6 +78,7 @@ void PlayScene::Exit() {
     ingredientBoxMesh.reset();
     pendingIngredient.reset();
     pendingTray = false;
+    pendingCup = false;
     customerManager.customers.clear(); // 손님 메시(GL 버퍼)는 컨텍스트가 살아 있을 때 지운다
     squidward.Unload();
     squidwardLoaded = false;
@@ -187,6 +190,7 @@ void PlayScene::LoadMap() {
         map->GetKitchenOfficeDoorMesh()));
     SetupIngredientBoxes();
     SetupTrayStack();
+    SetupCupStack();
     // 그릴 본체와 조리 면의 위치는 집게리아 OBJ 원본 좌표를 사용한다.
     std::vector<glm::vec3> grillPositions;
     for (float x : kGrillX)
@@ -213,12 +217,12 @@ void PlayScene::SetupCollisions() {
         const auto& rect = kCollisionRects[i];
         addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
         // 이동 충돌과 달리 낙하 충돌은 가구의 실제 높이에 가깝게 둔다.
-        const float top = i < 10 || i >= 19 ? -109.0f :
+        const float top = i < 10 || i >= 18 ? -109.0f :
                           i == 11 ? kWorktopMax.y : i == 12 ? kGrillMax.y : -121.5f;
         const Collider volume(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
                               MapToWorld(glm::vec3(rect.maxX, top, rect.maxZ)));
         collisions.AddDropObstacle(volume);
-        if (i >= 10 && i < 19) collisions.AddSupport(volume);
+        if (i >= 10 && i < 18) collisions.AddSupport(volume);
     }
     for (const auto& rect : kOfficeCollisionRects) {
         addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
@@ -285,6 +289,10 @@ void PlayScene::Update(float deltaTime) {
         DispenseTray();
         pendingTray = false;
     }
+    if (pendingCup) {
+        DispenseCup();
+        pendingCup = false;
+    }
     orderManager.Update(deltaTime);
     if (map) customerManager.Update(deltaTime);
     if (squidwardLoaded) squidward.Update(deltaTime);
@@ -312,6 +320,29 @@ void PlayScene::DispenseTray() {
     tray->OnInteract(player);
     tray->UpdateHeld(player);
     interactions.Add(std::move(tray));
+}
+
+void PlayScene::SetupCupStack() {
+    auto cup = std::make_unique<Model>();
+    if (!cup->LoadObj(kCupPath)) {
+        std::cerr << "[PlayScene] 컵 모델을 불러오지 못했습니다.\n";
+        return;
+    }
+    const glm::mat4 base = glm::translate(glm::mat4(1.0f), MapToWorld(kCupStackPosition));
+    interactions.Add(std::make_unique<CupStack>(std::move(cup), base, [this] { pendingCup = true; }));
+}
+
+void PlayScene::DispenseCup() {
+    if (player.heldObject) return;
+    auto model = std::make_unique<Model>();
+    if (!model->LoadObj(kCupPath)) {
+        std::cerr << "[PlayScene] 컵 모델을 불러오지 못했습니다.\n";
+        return;
+    }
+    auto cup = std::make_unique<CupPickup>(std::move(model));
+    cup->OnInteract(player);
+    cup->UpdateHeld(player);
+    interactions.Add(std::move(cup));
 }
 
 void PlayScene::SetupIngredientBoxes() {
@@ -388,6 +419,8 @@ void PlayScene::Render() {
         } else if (auto* pickup = dynamic_cast<PickupObject*>(object.get())) {
             const auto* ingredient = dynamic_cast<IngredientPickup*>(pickup);
             if (ingredient && (ingredient->IsAttached() || ingredient->IsOnSpatula())) continue;
+            const auto* cup = dynamic_cast<CupPickup*>(pickup);
+            if (cup && cup->GetTray() == player.heldObject && cup->GetTray()) continue;
             if (pickup != spatulaPickup && pickup != player.heldObject) {
                 pickup->GetModel().Draw(shaders, pickup->GetMatrix(), camera.position);
                 if (const auto* tray = dynamic_cast<TrayPickup*>(pickup)) tray->DrawContents(shaders, camera.position);
@@ -402,7 +435,12 @@ void PlayScene::Render() {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
-        heldTray->GetModel().Draw(shaders, traySurface->Placement(heldTray->GetModel()), camera.position, 0.25f);
+        const glm::mat4 preview = traySurface->Placement(heldTray->GetModel());
+        heldTray->GetModel().Draw(shaders, preview, camera.position, 0.25f);
+        if (const auto* cup = heldTray->GetCup()) {
+            const glm::mat4 cupLocal = glm::inverse(heldTray->GetMatrix()) * cup->GetMatrix();
+            cup->GetModel().Draw(shaders, preview * cupLocal, camera.position, 0.25f);
+        }
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
     }
@@ -467,7 +505,10 @@ void PlayScene::Render() {
             if (const auto* patty = tool->GetPatty())
                 patty->GetModel().Draw(shaders, tool->PattyMatrix(), camera.position);
         }
-        if (const auto* tray = dynamic_cast<TrayPickup*>(held)) tray->DrawContents(shaders, camera.position);
+        if (const auto* tray = dynamic_cast<TrayPickup*>(held)) {
+            tray->DrawContents(shaders, camera.position);
+            if (const auto* cup = tray->GetCup()) cup->GetModel().Draw(shaders, cup->GetMatrix(), camera.position);
+        }
     }
 
     DrawOrderTickets(width, height);

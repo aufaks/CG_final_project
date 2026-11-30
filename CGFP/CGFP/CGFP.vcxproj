@@ -205,6 +205,7 @@
     <ClInclude Include="Cooking\BurgerData.h" />
     <ClInclude Include="Cooking\IngredientBox.h" />
     <ClInclude Include="Cooking\TrayStack.h" />
+    <ClInclude Include="Cooking\CupStack.h" />
     <ClInclude Include="Cooking\Plate.h" />
     <ClInclude Include="Cooking\Seat.h" />
     <ClInclude Include="Order\CustomerManager.h" />
