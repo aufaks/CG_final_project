@@ -38,6 +38,11 @@ public:
     enum class View { FirstPerson, ThirdBack, ThirdFront };
     bool IsFirstPerson() const { return view == View::FirstPerson; }
     View GetView() const { return view; }
+    void SetView(View value) { view = value; SyncCamera(); }
+    // 점검용(캡처 모드): 비어 있지 않으면 이동과 상관없이 이 클립을 재생한다
+    std::string debugClip;
+    bool debugRestart = false;   // true면 debugClip을 처음부터 다시 튼다 (한 번 쓰고 false)
+    float debugYawOffset = 0.0f; // 점검용: 몸만 이만큼(도) 더 돌린다. 전방 카메라로 옆모습을 찍을 때
     State GetState() const { return state; }
 
     Camera camera;

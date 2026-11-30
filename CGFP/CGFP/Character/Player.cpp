@@ -311,7 +311,12 @@ void Player::UpdateWalkAnimation(float deltaTime, bool moving) {
 
     // glTF 모델: 상태에 맞는 클립을 재생한다 (Animator가 바뀔 때 섞어 준다)
     if (HasSkinnedModel()) {
-        if (moving) {
+        if (!debugClip.empty()) {
+            walkBlend = debugClip == kWalkClip ? 1.0f : 0.0f;
+            animator.Play(debugClip, true, 0.0f, debugRestart);
+            debugRestart = false;
+            animator.speed = 1.0f;
+        } else if (moving) {
             animator.Play(kWalkClip, true, kClipFade);
             animator.speed = glm::clamp(moveSpeed / walkClipSpeed, kMinWalkClipRate, kMaxWalkClipRate);
         } else {
@@ -354,7 +359,7 @@ glm::mat4 Player::GetPartMatrix(int part) const {
 
 void Player::SyncCamera() {
     // 모델 정면(+Z)이 카메라의 수평 전방(cos yaw, 0, sin yaw)을 보도록 Y축 회전
-    transform.rotation.y = 90.0f - camera.yaw;
+    transform.rotation.y = 90.0f - camera.yaw + debugYawOffset;
 
     const glm::vec3 eye = transform.position + glm::vec3(0.0f, eyeHeight, 0.0f);
     camera.useLookAt = false;

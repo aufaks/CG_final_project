@@ -1,3 +1,4 @@
+#include <Windows.h> // GetEnvironmentVariableA (GL 헤더보다 먼저)
 #include "Scene/PlayScene.h"
 
 #include "Core/GL.h"
@@ -10,8 +11,10 @@
 #include "Object/Ray.h"
 #include "Render/ResourceManager.h"
 #include "Scene/KrustyKrabLayout.h"
+#include "Scene/SceneManager.h"
 
 #include <algorithm>
+#include <fstream>
 #include <cmath>
 #include <iostream>
 #include <vector>
@@ -116,7 +119,9 @@ void PlayScene::Enter() {
     customersLoaded = customerManager.LoadModels();
     if (!customersLoaded) std::cerr << "[PlayScene] 손님 모델을 하나도 불러오지 못했습니다.\n";
     ui.Init();
-    InputManager::SetCursorCaptured(true);
+    char dir[512] = {};
+    if (GetEnvironmentVariableA("CGFP_CAPTURE", dir, sizeof(dir)) > 0) captureDir = dir;
+    InputManager::SetCursorCaptured(captureDir.empty()); // 캡처 모드에선 마우스가 카메라를 돌리지 않게
 }
 
 void PlayScene::Exit() {
@@ -345,6 +350,7 @@ void PlayScene::Update(float deltaTime) {
         LoadMap();
     }
 
+    if (!captureDir.empty()) UpdateCapture(deltaTime);
     if (InputManager::GetKeyDown(GLFW_KEY_P)) {
         InputManager::SetCursorCaptured(!InputManager::IsCursorCaptured());
     }
@@ -551,6 +557,69 @@ void PlayScene::Render() {
 
     DrawOrderTickets(width, height);
     if (player.IsFirstPerson()) DrawCrosshair(width, height);
+    if (captureSaveThisFrame) SaveCapture(width, height);
+}
+
+namespace {
+struct CaptureShot {
+    const char* clip;
+    float seconds;      // 클립을 이만큼 재생한 뒤 찍는다
+    Player::View view;
+    const char* name;
+    float bodyYaw = 0.0f; // 몸만 더 돌리는 각도(도). 90이면 전방 카메라에 옆모습이 보인다
+};
+const CaptureShot kCaptureShots[] = {
+    { "Idle", 0.5f, Player::View::ThirdFront, "idle_front_a" },
+    { "Idle", 3.0f, Player::View::ThirdFront, "idle_front_b" },
+    { "Idle", 6.5f, Player::View::ThirdFront, "idle_front_c" },
+    { "Idle", 1.0f, Player::View::ThirdBack, "idle_back" },
+    { "Walk", 0.25f, Player::View::ThirdFront, "walk_front_a" },
+    { "Walk", 0.55f, Player::View::ThirdFront, "walk_front_b" },
+    { "Walk", 0.85f, Player::View::ThirdFront, "walk_front_c" },
+    { "Walk", 0.4f, Player::View::ThirdBack, "walk_back" },
+    { "Idle", 1.0f, Player::View::ThirdFront, "idle_side", 90.0f },
+    { "Walk", 0.25f, Player::View::ThirdFront, "walk_side_a", 90.0f },
+    { "Walk", 0.55f, Player::View::ThirdFront, "walk_side_b", 90.0f },
+    { "Walk", 0.85f, Player::View::ThirdFront, "walk_side_c", 90.0f },
+};
+} // namespace
+
+void PlayScene::UpdateCapture(float deltaTime) {
+    if (!map) return; // 맵을 다 읽은 뒤 시작
+    captureSaveThisFrame = false;
+    if (captureShot == 0 && captureTimer == 0.0f && player.debugClip.empty())
+        player.Spawn(MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f)), kSpawnYaw); // 홀 가운데, 입구 쪽을 본다 (앞뒤가 트여 있다)
+    if (captureShot >= std::size(kCaptureShots)) {
+        if (sceneManager) sceneManager->RequestQuit();
+        return;
+    }
+    const CaptureShot& shot = kCaptureShots[captureShot];
+    if (player.debugClip != shot.clip || player.GetView() != shot.view) {
+        player.debugClip = shot.clip;
+        player.debugYawOffset = shot.bodyYaw;
+        player.SetView(shot.view);
+        player.debugRestart = true;
+        captureTimer = 0.0f;
+    }
+    captureTimer += deltaTime;
+    if (captureTimer >= shot.seconds) captureSaveThisFrame = true; // 이번 프레임 Render 끝에 저장
+}
+
+void PlayScene::SaveCapture(int width, int height) {
+    captureSaveThisFrame = false;
+    std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 3);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+    const std::string path = captureDir + "/player_" + kCaptureShots[captureShot].name + ".ppm";
+    std::ofstream file(path, std::ios::binary);
+    if (file) {
+        file << "P6 " << width << " " << height << " 255" << '\n'; // PPM 헤더 (공백으로 구분)
+        for (int y = height - 1; y >= 0; --y) // OpenGL은 아래 줄부터 읽는다
+            file.write(reinterpret_cast<const char*>(pixels.data() + static_cast<size_t>(y) * width * 3), static_cast<std::streamsize>(width) * 3);
+        std::cout << "[PlayScene] 캡처 저장: " << path << std::endl;
+    }
+    ++captureShot;
+    player.debugClip.clear(); // 다음 장면에서 클립을 처음부터 다시 튼다
 }
 
 void PlayScene::DrawCrosshair(int width, int height) {

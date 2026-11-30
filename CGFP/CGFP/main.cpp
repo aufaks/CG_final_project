@@ -6,6 +6,7 @@
 #include "Core/InputManager.h"
 #include "Render/ResourceManager.h"
 #include "Scene/SceneManager.h"
+#include "Scene/PlayScene.h"
 #include "Scene/TitleScene.h"
 
 #include <algorithm>
@@ -72,7 +73,9 @@ int main() {
     }
 
     SceneManager sceneManager;
-    sceneManager.ChangeScene(std::make_unique<TitleScene>());
+    // 점검용 캡처 모드(CGFP_CAPTURE)는 타이틀 없이 바로 플레이 화면으로 들어간다 (PlayScene::UpdateCapture)
+    if (GetEnvironmentVariableA("CGFP_CAPTURE", nullptr, 0) > 0) sceneManager.ChangeScene(std::make_unique<PlayScene>());
+    else sceneManager.ChangeScene(std::make_unique<TitleScene>());
 
     double lastTime = glfwGetTime();
     while (!glfwWindowShouldClose(window) && !sceneManager.ShouldQuit()) {

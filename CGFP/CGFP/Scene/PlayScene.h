@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 class Ray;
@@ -37,6 +38,14 @@ private:
     glm::vec3 MapToWorld(const glm::vec3& objPosition) const; // 맵 OBJ 좌표 → 월드 좌표
     void DrawOrderTickets(int width, int height);
     void DrawCrosshair(int width, int height);
+    // 점검용 캡처 모드: 환경 변수 CGFP_CAPTURE=<폴더>로 실행하면 플레이어를 앞·뒤에서 정해 둔 자세로 찍어
+    // <폴더>/player_*.ppm으로 저장하고 종료한다 (팔 자세 같은 걸 실제 렌더링으로 확인할 때)
+    void UpdateCapture(float deltaTime);
+    void SaveCapture(int width, int height);
+    std::string captureDir;
+    size_t captureShot = 0;
+    float captureTimer = 0.0f;
+    bool captureSaveThisFrame = false;
 
     std::unique_ptr<Model> map;
     std::unique_ptr<Mesh> ingredientBoxMesh;
