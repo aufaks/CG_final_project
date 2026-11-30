@@ -37,6 +37,8 @@ public:
 
     // 중심이 원점인 1x1x1 큐브. 모델이 준비되기 전 회색 박스로 쓴다.
     static std::unique_ptr<Mesh> CreateCube();
+    // 중심이 원점인 1x1 사각형 (XY 평면, 정면 +Z). 빌보드용.
+    static std::unique_ptr<Mesh> CreateQuad();
 
     bool IsEmpty() const { return indexCount == 0; }
     const glm::vec3& GetBoundsMin() const { return boundsMin; }

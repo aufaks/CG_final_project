@@ -88,6 +88,21 @@ std::unique_ptr<Mesh> Mesh::CreateCube() {
     return mesh;
 }
 
+std::unique_ptr<Mesh> Mesh::CreateQuad() {
+    const glm::vec2 corners[4] = { { -0.5f, -0.5f }, { 0.5f, -0.5f }, { 0.5f, 0.5f }, { -0.5f, 0.5f } };
+    std::vector<MeshVertex> vertices;
+    for (const glm::vec2& c : corners) {
+        MeshVertex v;
+        v.position = glm::vec3(c, 0.0f);
+        v.normal = glm::vec3(0.0f, 0.0f, 1.0f);
+        v.uv = c + 0.5f;
+        vertices.push_back(v);
+    }
+    auto mesh = std::make_unique<Mesh>();
+    mesh->Upload(vertices, { 0, 1, 2, 0, 2, 3 });
+    return mesh;
+}
+
 namespace {
 // OBJ 인덱스(1부터, 음수는 뒤에서부터)를 0부터 시작하는 인덱스로 바꾼다. 실패하면 -1.
 int ResolveIndex(const std::string& token, size_t count) {

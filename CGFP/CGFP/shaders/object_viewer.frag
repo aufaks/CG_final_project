@@ -9,6 +9,7 @@ uniform bool uReferenceLighting;
 uniform float uOpacity;
 uniform sampler2D uTexture;
 uniform bool uUseTexture;
+uniform bool uUnlit; // 조명 없이 텍스처·색 그대로 (빌보드 아이콘). 쓴 뒤 false로 되돌린다
 
 out vec4 FragColor;
 
@@ -28,5 +29,10 @@ void main()
     }
 
     vec4 albedo = uUseTexture ? texture(uTexture, vUV) : vec4(1.0);
+    if (uUnlit) {
+        // 투명한 픽셀은 깊이도 쓰지 않게 버린다 (뒤의 손님·벽이 네모로 가려지지 않게)
+        if (albedo.a * uOpacity < 0.05) discard;
+        illumination = vec3(1.0);
+    }
     FragColor = vec4(uColor * albedo.rgb * illumination, albedo.a * uOpacity);
 }

@@ -34,6 +34,8 @@ public:
 
     SkinnedModel skinned;
     float scale = 1.0f;       // glTF → 월드
+    float height = 0.0f;      // 월드 단위 키
+    int headNode = -1;        // 머리 위 주문 표시 위치에 쓴다
     float width = 0.0f;       // 월드 단위 가로 폭 (T포즈 바운딩 박스 기준이라 팔 포함)
     float depth = 0.0f;       // 월드 단위 앞뒤 두께. 줄 설 때 간격 계산에 쓴다
     float walkSpeed = 1.0f;   // Walk 클립을 1배속으로 재생할 때 발이 미끄러지지 않는 이동 속도(월드/초)
@@ -87,6 +89,10 @@ public:
     float GetDepth() const { return model.depth; }
     float GetWidth() const { return model.width; }
     Anim GetAnim() const { return anim; }
+    // 머리 꼭대기(월드). 지금 재생 중인 자세의 머리 뼈를 따라간다
+    glm::vec3 GetHeadTop() const;
+    // 주문을 마치고 음식을 기다리는 중 (머리 위에 주문 완료 표시를 띄운다)
+    bool HasPlacedOrder() const;
 
     CustomerState state = CustomerState::Entering;
     float stateTime = 0.0f;   // 현재 상태에 들어온 뒤 지난 시간
@@ -101,6 +107,7 @@ private:
     void UpdateMovement(float deltaTime);
     void UpdateAnimation(float deltaTime, bool moving);
     glm::vec3 GetSitOffset() const; // 앉는 동안 엉덩이가 좌석 위에 오도록 몸을 옮기는 양(월드)
+    glm::mat4 GetWorldMatrix() const; // glTF 모델 공간 → 월드
 
     const CustomerModel& model;
     Animator animator;

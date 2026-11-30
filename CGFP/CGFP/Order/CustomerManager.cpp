@@ -2,6 +2,7 @@
 
 #include "Character/Squidward.h"
 #include "Order/OrderManager.h"
+#include "Render/ResourceManager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -18,6 +19,8 @@ std::vector<CustomerModelDesc> MakeModelDescs() {
         { "obj/mixamo/anim/Morty.gltf", 1.0f },
     };
 }
+
+const char* kOrderMarkerTexture = "ui/krabby_patty_card.png"; // 주문 완료 표시 (둥근 하얀 카드 위 버거 그림)
 
 float YawOf(const glm::vec3& direction) {
     return glm::degrees(std::atan2(direction.x, direction.z));
@@ -174,4 +177,42 @@ int CustomerManager::StartEatingAll() {
 
 void CustomerManager::Render(ShaderManager& shaders) const {
     for (const auto& customer : customers) customer->Render(shaders);
+}
+
+void CustomerManager::RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view) const {
+    Mesh* quad = ResourceManager::Get().GetQuad();
+    Texture* icon = ResourceManager::Get().GetTexture(kOrderMarkerTexture);
+    if (!quad || !icon || !icon->IsLoaded()) return;
+    // 그림 비율대로: 가로가 orderMarkerSize
+    const float aspect = static_cast<float>(icon->GetHeight()) / static_cast<float>(icon->GetWidth());
+    const float markerWidth = orderMarkerSize;
+    const float markerHeight = orderMarkerSize * aspect;
+
+    shaders.SetBool("uUnlit", true);
+    shaders.SetBool("uUseTexture", true);
+    shaders.SetVec3("uColor", glm::vec3(1.0f));
+    shaders.SetFloat("uOpacity", 1.0f);
+    icon->Bind(0);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    // 스크린에 정렬된 빌보드: 뷰 행렬 회전(왼쪽 위 3x3)의 역행렬 = 전치행렬의 열이 카메라의 right·up·forward 축.
+    // 사각형(XY 평면, 정면 +Z)을 이 축으로 돌리면 항상 화면과 나란하고 시선을 향한다
+    const glm::vec3 right(view[0][0], view[1][0], view[2][0]);
+    const glm::vec3 up(view[0][1], view[1][1], view[2][1]);
+    const glm::vec3 forward(view[0][2], view[1][2], view[2][2]);
+    for (const auto& customer : customers) {
+        if (!customer->visible || !customer->HasPlacedOrder()) continue;
+        const glm::vec3 center =
+            customer->GetHeadTop() + glm::vec3(0.0f, orderMarkerGap + markerHeight * 0.5f, 0.0f);
+        glm::mat4 model(1.0f);
+        model[0] = glm::vec4(right * markerWidth, 0.0f);
+        model[1] = glm::vec4(up * markerHeight, 0.0f);
+        model[2] = glm::vec4(forward, 0.0f);
+        model[3] = glm::vec4(center, 1.0f);
+        shaders.SetMat4("uModel", model);
+        quad->Draw();
+    }
+
+    glDisable(GL_BLEND);
+    shaders.SetBool("uUnlit", false); // 같은 셰이더로 그리는 다른 물체는 조명을 받는다
 }

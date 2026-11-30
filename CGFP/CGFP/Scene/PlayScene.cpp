@@ -397,6 +397,10 @@ void PlayScene::Render() {
         glDisable(GL_BLEND);
     }
 
+    // 주문을 마친 손님 머리 위의 버거 그림 (빌보드, 조명 없음)
+    useShader("map");
+    customerManager.RenderOrderMarkers(shaders, view);
+
     const Door* focusedDoor = dynamic_cast<Door*>(focusedObject);
     const auto* focusedBox = dynamic_cast<IngredientBox*>(focusedObject);
     const auto* focusedPickup = dynamic_cast<PickupObject*>(focusedObject);

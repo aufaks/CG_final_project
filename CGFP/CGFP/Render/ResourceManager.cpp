@@ -21,6 +21,11 @@ Mesh* ResourceManager::GetCube() {
     return cube.get();
 }
 
+Mesh* ResourceManager::GetQuad() {
+    if (!quad) quad = Mesh::CreateQuad();
+    return quad.get();
+}
+
 Texture* ResourceManager::GetTexture(const std::string& path) {
     auto it = textures.find(path);
     if (it != textures.end()) return it->second.get();
@@ -36,5 +41,6 @@ void ResourceManager::Clear() {
     meshes.clear();
     textures.clear();
     cube.reset();
+    quad.reset();
     shaders.Clear();
 }

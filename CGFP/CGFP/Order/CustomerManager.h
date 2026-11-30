@@ -32,6 +32,12 @@ public:
 
     void Update(float deltaTime);
     void Render(ShaderManager& shaders) const;
+    // 주문을 마친 손님 머리 위에 버거 그림을 빌보드(늘 카메라를 향함)로 그린다.
+    // "map" 셰이더가 Use되고 uView·uProjection이 설정된 상태에서 부른다 (uUnlit으로 조명은 끈다)
+    void RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view) const;
+
+    float orderMarkerSize = 0.3f;  // 그림 가로 길이(월드). 세로는 그림 비율대로
+    float orderMarkerGap = 0.2f;   // 정수리와 그림 아랫변 사이 간격(월드)
     // 앉아서 기다리는 손님을 모두 밥 먹게 한다. 음식 서빙이 생기기 전 테스트용 (PlayScene F 키)
     int StartEatingAll();
 

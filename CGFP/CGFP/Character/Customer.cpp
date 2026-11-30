@@ -1,5 +1,6 @@
 #include "Character/Customer.h"
 
+#include "Order/Order.h"
 #include "Render/ShaderManager.h"
 
 #include <algorithm>
@@ -33,6 +34,7 @@ constexpr float kThighMax = 60.0f;
 constexpr float kSitBottomPercentile = 0.02f; // 아랫면 높이: 엉덩이·허벅지 정점 중 아래에서 이 비율 (튀어나온 정점 몇 개는 무시)
 constexpr float kSitContactBand = 0.06f;      // 아랫면에서 이 높이(키 대비)까지를 좌석에 닿는 면으로 본다
 constexpr float kArriveDistance = 0.03f;
+constexpr float kHeadTopRatio = 0.18f; // 머리 뼈(머리 밑동)에서 정수리까지 높이 (키 대비)
 
 float WrapAngle(float degrees) {
     degrees = std::fmod(degrees + 180.0f, 360.0f);
@@ -51,6 +53,8 @@ bool CustomerModel::Load(const CustomerModelDesc& desc) {
     if (!skinned.Load(desc.gltfPath)) return false;
     const glm::vec3 size = skinned.GetBoundsMax() - skinned.GetBoundsMin();
     scale = size.y > 0.0f ? desc.height / size.y : 1.0f;
+    height = desc.height;
+    headNode = skinned.FindNode("Head");
     width = size.x * scale;
     depth = size.z * scale;
     walkSpeed = kWalkSpeedPerHeight * desc.height;
@@ -328,9 +332,25 @@ glm::vec3 Customer::GetSitOffset() const {
     return glm::vec3(yaw * glm::vec4(local, 0.0f));
 }
 
+glm::mat4 Customer::GetWorldMatrix() const {
+    return glm::translate(glm::mat4(1.0f), GetSitOffset()) * transform.GetMatrix() *
+           glm::scale(glm::mat4(1.0f), glm::vec3(model.scale));
+}
+
+glm::vec3 Customer::GetHeadTop() const {
+    // 머리 뼈는 목 바로 위(머리 밑동)에 있어서 키의 일정 비율만큼 더 올린다.
+    // 머리 뼈가 없는 모델은 서 있는 키를 쓴다
+    if (model.headNode < 0) return transform.position + glm::vec3(0.0f, model.height, 0.0f);
+    const glm::vec3 head = glm::vec3(GetWorldMatrix() * glm::vec4(animator.GetNodePosition(model.headNode), 1.0f));
+    return head + glm::vec3(0.0f, model.height * kHeadTopRatio, 0.0f);
+}
+
+bool Customer::HasPlacedOrder() const {
+    if (!order || order->state == OrderState::Taking) return false;
+    return state == CustomerState::Ordering || state == CustomerState::ToSeat || state == CustomerState::Waiting;
+}
+
 void Customer::Render(ShaderManager& shaders) const {
     if (!visible || !model.skinned.IsLoaded()) return;
-    const glm::mat4 world = glm::translate(glm::mat4(1.0f), GetSitOffset()) * transform.GetMatrix() *
-                            glm::scale(glm::mat4(1.0f), glm::vec3(model.scale));
-    model.skinned.Draw(shaders, world, animator.GetBones());
+    model.skinned.Draw(shaders, GetWorldMatrix(), animator.GetBones());
 }
