@@ -13,14 +13,17 @@ public:
 
     // 같은 클립이 이미 재생 중이면 아무것도 안 한다 (restart면 처음부터). 클립이 없으면 false.
     bool Play(const std::string& clipName, bool loop, float fadeSeconds = 0.25f, bool restart = false);
+    // 반복하지 않는 클립을 끝에서 처음으로 거꾸로 재생한다 (앉기 클립으로 일어나기). 클립이 없으면 false.
+    bool PlayReverse(const std::string& clipName, float fadeSeconds = 0.25f);
     void Update(float deltaTime);
 
     const std::vector<glm::mat4>& GetBones() const { return bones; }
     const std::string& GetClipName() const;
     float GetTime() const { return current.time; }
     float GetDuration() const;
-    float GetProgress() const; // 0~1
-    bool IsFinished() const;   // 반복하지 않는 클립이 끝까지 재생됨
+    float GetProgress() const; // 0~1 (클립 안의 위치. 거꾸로 재생하면 1 → 0)
+    bool IsFinished() const;   // 반복하지 않는 클립이 끝까지(거꾸로면 처음까지) 재생됨
+    bool IsReversed() const { return current.reverse; }
     glm::vec3 GetNodePosition(int node) const; // 마지막 Update 기준 모델 공간 위치
     glm::mat4 GetNodeMatrix(int node) const;   // 마지막 Update 기준 모델 공간 전역 행렬
 
@@ -35,6 +38,7 @@ private:
         const SkinnedModel::Clip* clip = nullptr;
         float time = 0.0f;
         bool loop = true;
+        bool reverse = false;
     };
     void Advance(Layer& layer, float deltaTime) const;
 

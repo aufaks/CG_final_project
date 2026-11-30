@@ -40,11 +40,63 @@ constexpr float kSquidwardHeight = 1.6f;
 
 // 주문표 UI (1280x720 기준 픽셀, 화면 높이 비율로 늘린다): 화면 위쪽에 하얀 종이가 왼쪽부터 쌓인다
 constexpr float kUIReferenceHeight = 720.0f;
-const glm::vec4 kTicketRect(24.0f, 16.0f, 96.0f, 128.0f); // 첫 장 x, y, w, h
+const glm::vec4 kTicketRect(24.0f, 16.0f, 96.0f, 96.0f); // 첫 장 x, y, w, h (머리 위 표시와 같은 정사각형 카드)
 constexpr float kTicketSpacing = 12.0f;
 constexpr float kTicketDropSeconds = 0.35f; // 위에서 내려오는 시간
-const glm::vec4 kTicketColor(1.0f, 1.0f, 1.0f, 1.0f);
+const char* kTicketCardPath = "ui/order_card.png";     // 하얀 둥근 카드. 색을 곱해 남은 시간 카드로도 쓴다
+const char* kTicketBurgerPath = "ui/krabby_patty.png"; // 투명 배경 버거
+constexpr float kTicketBurgerScale = 0.8f;             // 카드 대비 버거 가로 크기
 const glm::vec4 kTicketShadowColor(0.0f, 0.0f, 0.0f, 0.35f);
+
+// 손님이 나가는 길 (OBJ 좌표). 자리로 올 때의 경로는 모두 계산대 옆 통로에서 시작해서,
+// 그대로 거꾸로 걸으면 계산대 쪽으로 올라갔다가 줄 선 손님 사이를 가로질러 입구로 내려온다.
+// 그래서 왔던 길 중 입구에 가장 가까운 경유점까지만 거꾸로 가고, 거기서 같은 쪽 통로를 따라 입구 앞으로 내려간다.
+constexpr float kExitLaneZ = 2562.0f; // 통로를 따라 내려가는 입구 앞 높이 (입구 2557.5와 테이블 사이)
+
+std::vector<glm::vec2> MakeExitPath(const SeatInObj& seat) {
+    const glm::vec2 entrance(kEntranceInObj.x, kEntranceInObj.z);
+    std::vector<glm::vec2> path(seat.path.rbegin(), seat.path.rend());
+    if (path.empty()) return path;
+    size_t nearest = 0;
+    for (size_t i = 1; i < path.size(); ++i)
+        if (glm::distance(path[i], entrance) < glm::distance(path[nearest], entrance)) nearest = i;
+    path.resize(nearest + 1);
+    const glm::vec2& aisle = seat.seat.x < entrance.x ? kLeftAisle : kRightAisle;
+    // 통로 입구(계산대 옆)가 바로 앞 지점보다 계산대 쪽에 있으면 올라가지 않고 그 높이에서 옆으로 통로에 들어간다
+    if (path.back() == aisle) {
+        const float before = path.size() >= 2 ? path[path.size() - 2].y : seat.seat.y;
+        path.back().y = std::min(aisle.y, before);
+    }
+    if (path.back().y > kExitLaneZ) path.emplace_back(aisle.x, kExitLaneZ); // 통로를 따라 입구 앞까지 내려간다
+    return path;
+}
+
+// 손님은 충돌 검사 없이 경유점만 따라 걷는다. 그래서 경로가 벽·가구를 지나가지 않는지 맵을 읽을 때 검사해서 콘솔에 알린다.
+constexpr float kCustomerBodyRadiusInObj = 1.0f; // 손님 몸 반지름 (OBJ 단위, 약 0.17 월드)
+
+// XZ 평면에서 선분 a→b가 (radius만큼 키운) 장애물 박스를 지나가나
+bool SegmentHitsBox(const glm::vec3& a, const glm::vec3& b, const Collider& box, float radius) {
+    const glm::vec2 lo(box.min.x - radius, box.min.z - radius), hi(box.max.x + radius, box.max.z + radius);
+    const glm::vec2 start(a.x, a.z), delta(b.x - a.x, b.z - a.z);
+    float enter = 0.0f, exit = 1.0f;
+    for (int axis = 0; axis < 2; ++axis) {
+        if (std::abs(delta[axis]) < 1e-6f) {
+            if (start[axis] < lo[axis] || start[axis] > hi[axis]) return false;
+            continue;
+        }
+        float t0 = (lo[axis] - start[axis]) / delta[axis], t1 = (hi[axis] - start[axis]) / delta[axis];
+        if (t0 > t1) std::swap(t0, t1);
+        enter = std::max(enter, t0);
+        exit = std::min(exit, t1);
+        if (enter > exit) return false;
+    }
+    return true;
+}
+
+bool ContainsXZ(const Collider& box, const glm::vec3& point, float radius) {
+    return point.x >= box.min.x - radius && point.x <= box.max.x + radius &&
+           point.z >= box.min.z - radius && point.z <= box.max.z + radius;
+}
 
 const glm::vec3 kClearColor(0.12f, 0.27f, 0.39f);
 const glm::vec3 kLightDirection(-0.5f, -1.0f, -0.6f);
@@ -106,10 +158,47 @@ void PlayScene::SetupCustomers() {
             seat.seatRadius = kSeatRadius * mapScale;
             for (const glm::vec2& point : def.path)
                 seat.approachPath.push_back(MapToWorld(glm::vec3(point.x, kFloorY, point.y)));
+            for (const glm::vec2& point : MakeExitPath(def))
+                seat.exitPath.push_back(MapToWorld(glm::vec3(point.x, kFloorY, point.y)));
             seats.push_back(std::move(seat));
         }
     }
+    CheckCustomerPaths(layout, seats);
     customerManager.Setup(layout, std::move(seats), squidwardLoaded ? &squidward : nullptr, &orderManager);
+}
+
+void PlayScene::CheckCustomerPaths(const CustomerLayout& layout, const std::vector<Seat>& seats) const {
+    const float radius = kCustomerBodyRadiusInObj * mapScale;
+    // 맨 앞 손님은 계산대 면에서 몸 두께 절반만큼 떨어져 서므로 그 자리에서 출발한다
+    const glm::vec3 start = layout.counterFront + layout.queueDirection * (radius * 2.0f);
+    int problems = 0;
+    auto check = [&](const Seat& seat, const char* kind, const std::vector<glm::vec3>& points) {
+        for (size_t i = 0; i + 1 < points.size(); ++i) {
+            const glm::vec3& a = points[i];
+            const glm::vec3& b = points[i + 1];
+            const bool touchesSeat = a == seat.transform.position || b == seat.transform.position;
+            for (const Collider& box : collisions.GetObstacles()) {
+                // 자리에 닿는 구간은 그 자리와 붙어 있는 자기 테이블을 봐준다
+                if (touchesSeat && ContainsXZ(box, seat.transform.position, radius * 4.0f)) continue;
+                if (!SegmentHitsBox(a, b, box, radius)) continue;
+                ++problems;
+                std::cerr << "[PlayScene] 손님 " << kind << " 경로가 충돌 박스를 지나갑니다: 테이블 " << seat.number
+                          << " 구간 " << i << " (" << a.x << ", " << a.z << ") -> (" << b.x << ", " << b.z << ")\n";
+                break;
+            }
+        }
+    };
+    for (const Seat& seat : seats) {
+        std::vector<glm::vec3> in{ start };
+        in.insert(in.end(), seat.approachPath.begin(), seat.approachPath.end());
+        in.push_back(seat.transform.position);
+        check(seat, "들어오는", in);
+        std::vector<glm::vec3> out{ seat.transform.position };
+        out.insert(out.end(), seat.exitPath.begin(), seat.exitPath.end());
+        out.push_back(layout.entrance);
+        check(seat, "나가는", out);
+    }
+    if (problems == 0) std::cout << "[PlayScene] 손님 경로 " << seats.size() * 2 << "개 충돌 검사 통과" << std::endl;
 }
 
 void PlayScene::LoadMap() {
@@ -487,20 +576,29 @@ void PlayScene::DrawCrosshair(int width, int height) {
 }
 
 void PlayScene::DrawOrderTickets(int width, int height) {
-    // 주문표 시스템은 아직 미정: 창구에 들어간 주문마다 하얀 종이 한 장을 화면 위에 띄운다
+    // 창구에 들어간 주문마다 주문 카드 한 장을 화면 위에 띄운다. 음식을 받으면(served) 바로 사라진다
     const float scale = static_cast<float>(height) / kUIReferenceHeight;
     const float now = orderManager.GetTime();
     ui.Begin(width, height);
     int index = 0;
     for (const auto& order : orderManager.orders) {
-        if (order->state != OrderState::Submitted) continue;
+        if (order->state != OrderState::Submitted || order->served) continue;
         const float t = glm::clamp((now - order->submittedTime) / kTicketDropSeconds, 0.0f, 1.0f);
         const float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
         glm::vec4 rect = kTicketRect * scale;
         rect.x += (kTicketRect.z + kTicketSpacing) * scale * static_cast<float>(index);
         rect.y = -rect.w + (rect.y + rect.w) * ease; // 화면 위에서 내려온다
-        ui.DrawRect(rect + glm::vec4(4.0f, 4.0f, 0.0f, 0.0f) * scale, kTicketShadowColor);
-        ui.DrawRect(rect, kTicketColor);
+        // 그림자 → 하얀 카드 → 남은 시간만큼 높이가 줄어드는 색 카드 → 버거 (머리 위 표시와 같은 구성)
+        ui.DrawImage(kTicketCardPath, rect + glm::vec4(4.0f, 4.0f, 0.0f, 0.0f) * scale, kTicketShadowColor);
+        ui.DrawImage(kTicketCardPath, rect);
+        const glm::vec2 center(rect.x + rect.z * 0.5f, rect.y + rect.w * 0.5f);
+        ui.DrawImageBottom(kTicketCardPath, rect, orderManager.GetTimeLeftRatio(*order),
+                           glm::vec4(OrderManager::TimerColor(orderManager.GetTimeLeft(*order)), 1.0f));
+        if (Texture* burger = ResourceManager::Get().GetTexture(kTicketBurgerPath); burger && burger->IsLoaded()) {
+            const float w = rect.z * kTicketBurgerScale;
+            const float h = w * static_cast<float>(burger->GetHeight()) / static_cast<float>(burger->GetWidth());
+            ui.DrawImage(kTicketBurgerPath, glm::vec4(center.x - w * 0.5f, center.y - h * 0.5f, w, h));
+        }
         ++index;
     }
     ui.End();

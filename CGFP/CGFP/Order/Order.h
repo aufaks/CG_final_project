@@ -18,4 +18,8 @@ struct Order {
     const Recipe* recipe = nullptr; // 주문표 시스템이 정해지면 채운다
     int seatNumber = -1;
     float submittedTime = 0.0f; // 주문표가 뜬 시각 (UI 등장 애니메이션용)
+    // 음식을 받았다 (손님이 먹기 시작). 화면 위 주문표를 바로 숨긴다.
+    // 주문 자체는 손님이 나갈 때 지운다 (징징이가 아직 영수증을 들고 있을 수 있어서)
+    bool served = false;
+    float waitTime = 0.0f; // 주문을 마친 뒤 음식을 받기까지 기다린 시간 (OrderManager::Update가 늘린다)
 };

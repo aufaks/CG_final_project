@@ -27,6 +27,8 @@ public:
 private:
     void LoadMap();
     void SetupCustomers();
+    // 손님이 걷는 경로(들어오는 길·나가는 길)가 벽·가구 충돌 박스를 지나가면 콘솔에 경고한다
+    void CheckCustomerPaths(const CustomerLayout& layout, const std::vector<Seat>& seats) const;
     void SetupIngredientBoxes();
     void SetupTrayStack();
     void SetupCollisions();

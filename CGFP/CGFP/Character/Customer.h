@@ -85,6 +85,9 @@ public:
     void SitDown(const glm::vec3& seatPosition, float yawDegrees, float seatHeight);
     // 앉아 있는 손님이 밥을 먹기 시작한다 (Eating 상태, SitEat 클립 반복). 앉아 있지 않으면 false
     bool StartEating();
+    // 자리에서 일어난다 (앉기 클립을 거꾸로 재생). 다 일어나면 IsSitting()이 false가 되고 다시 걸을 수 있다
+    void StandUp();
+    bool IsSitting() const { return anim == Anim::Sit; }
 
     float GetDepth() const { return model.depth; }
     float GetWidth() const { return model.width; }
@@ -97,6 +100,7 @@ public:
     CustomerState state = CustomerState::Entering;
     float stateTime = 0.0f;   // 현재 상태에 들어온 뒤 지난 시간
     float orderDelay = 0.0f;  // 계산대 맨 앞에서 주문하기까지 고민하는 시간
+    float eatDuration = 0.0f; // 밥 먹는 시간. 지나면 일어나서 나간다
     Order* order = nullptr;   // 이 손님의 주문표 (OrderManager 소유)
     int seatIndex = -1;
 
@@ -119,4 +123,5 @@ private:
     Anim anim = Anim::Idle;
     float seatHeight = 0.0f;
     float sitBlend = 0.0f; // 0 = 선 자리, 1 = 좌석에 맞춘 자리
+    bool standingUp = false; // 일어나는 중 (앉기 클립 거꾸로 재생)
 };

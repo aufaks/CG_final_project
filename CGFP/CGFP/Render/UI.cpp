@@ -56,6 +56,16 @@ void UI::DrawImage(const std::string& path, const glm::vec4& rect, const glm::ve
     DrawQuad(rect, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f), color, texture != nullptr);
 }
 
+void UI::DrawImageBottom(const std::string& path, const glm::vec4& rect, float bottomRatio, const glm::vec4& color) {
+    bottomRatio = glm::clamp(bottomRatio, 0.0f, 1.0f);
+    if (bottomRatio <= 0.0f) return;
+    Texture* texture = ResourceManager::Get().GetTexture(path);
+    if (texture) texture->Bind(0);
+    // 텍스처는 세로로 뒤집어 올려서 v = 0이 그림 아래쪽이다
+    const glm::vec4 part(rect.x, rect.y + rect.w * (1.0f - bottomRatio), rect.z, rect.w * bottomRatio);
+    DrawQuad(part, glm::vec4(0.0f, 0.0f, 1.0f, bottomRatio), color, texture != nullptr);
+}
+
 void UI::DrawRect(const glm::vec4& rect, const glm::vec4& color) {
     DrawQuad(rect, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f), color, false);
 }

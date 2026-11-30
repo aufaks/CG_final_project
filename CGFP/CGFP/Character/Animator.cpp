@@ -1,5 +1,6 @@
 #include "Character/Animator.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -18,12 +19,24 @@ bool Animator::Play(const std::string& clipName, bool loop, float fadeSeconds, b
     if (!model) return false;
     const SkinnedModel::Clip* clip = model->FindClip(clipName);
     if (!clip) return false;
-    if (clip == current.clip && !restart) {
+    if (clip == current.clip && !current.reverse && !restart) {
         current.loop = loop;
         return true;
     }
     previous = current;
-    current = Layer{ clip, 0.0f, loop };
+    current = Layer{ clip, 0.0f, loop, false };
+    fadeDuration = previous.clip ? fadeSeconds : 0.0f;
+    fade = 0.0f;
+    return true;
+}
+
+bool Animator::PlayReverse(const std::string& clipName, float fadeSeconds) {
+    if (!model) return false;
+    const SkinnedModel::Clip* clip = model->FindClip(clipName);
+    if (!clip) return false;
+    if (clip == current.clip && current.reverse) return true;
+    previous = current;
+    current = Layer{ clip, clip->duration, false, true };
     fadeDuration = previous.clip ? fadeSeconds : 0.0f;
     fade = 0.0f;
     return true;
@@ -31,8 +44,12 @@ bool Animator::Play(const std::string& clipName, bool loop, float fadeSeconds, b
 
 void Animator::Advance(Layer& layer, float deltaTime) const {
     if (!layer.clip) return;
-    layer.time += deltaTime * speed;
     const float duration = layer.clip->duration;
+    if (layer.reverse) {
+        layer.time = std::max(0.0f, layer.time - deltaTime * speed);
+        return;
+    }
+    layer.time += deltaTime * speed;
     if (duration <= 0.0f) {
         layer.time = 0.0f;
     } else if (layer.loop) {
@@ -86,7 +103,8 @@ float Animator::GetProgress() const {
 }
 
 bool Animator::IsFinished() const {
-    return current.clip && !current.loop && current.time >= current.clip->duration;
+    if (!current.clip || current.loop) return false;
+    return current.reverse ? current.time <= 0.0f : current.time >= current.clip->duration;
 }
 
 glm::vec3 Animator::GetNodePosition(int node) const {

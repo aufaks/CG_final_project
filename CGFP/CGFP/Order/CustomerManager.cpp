@@ -20,7 +20,11 @@ std::vector<CustomerModelDesc> MakeModelDescs() {
     };
 }
 
-const char* kOrderMarkerTexture = "ui/krabby_patty_card.png"; // 주문 완료 표시 (둥근 하얀 카드 위 버거 그림)
+// 주문 완료 표시: 하얀 둥근 카드 + 남은 시간 카드(같은 그림에 색을 곱함) + 투명 배경 버거를 겹쳐 그린다
+const char* kOrderCardTexture = "ui/order_card.png";
+const char* kOrderBurgerTexture = "ui/krabby_patty.png";
+constexpr float kOrderBurgerScale = 0.8f;   // 카드 대비 버거 가로 크기
+constexpr float kOrderLayerGap = 0.002f;    // 겹친 장끼리 카메라 쪽으로 띄우는 거리(월드). 깊이 깜빡임 방지
 
 float YawOf(const glm::vec3& direction) {
     return glm::degrees(std::atan2(direction.x, direction.z));
@@ -85,6 +89,61 @@ void CustomerManager::Update(float deltaTime) {
         }
         customer->Update(deltaTime);
     }
+
+    // 입구까지 나간 손님을 지운다: 자리를 비우고 주문(화면의 주문표)도 지운다
+    for (auto it = customers.begin(); it != customers.end();) {
+        Customer& customer = **it;
+        if (!UpdateLeaving(customer)) {
+            ++it;
+            continue;
+        }
+        if (customer.seatIndex >= 0 && customer.seatIndex < static_cast<int>(seats.size()) &&
+            seats[customer.seatIndex].customer == &customer)
+            seats[customer.seatIndex].customer = nullptr;
+        it = customers.erase(it);
+    }
+}
+
+bool CustomerManager::UpdateLeaving(Customer& customer) {
+    // 징징이가 영수증을 들고 가는 중이면(주문 포인터를 갖고 있음) 창구에 넣을 때까지 기다렸다 나간다
+    const bool orderDone = !customer.order || customer.order->state == OrderState::Submitted;
+    // 다 먹었다
+    const bool finishedEating = customer.state == CustomerState::Eating && customer.stateTime >= customer.eatDuration;
+    // 제한 시간 안에 음식을 못 받았다: 앉아서 기다리던 손님, 또는 빈자리가 없어 계산대 앞에서 기다리던 손님.
+    // 자리로 걸어가는 중(ToSeat)이면 앉은 뒤(Waiting) 바로 일어난다
+    const bool timedOut = customer.order && !customer.order->served &&
+                          customer.order->state != OrderState::Taking &&
+                          orderManager->GetTimeLeft(*customer.order) <= 0.0f &&
+                          (customer.state == CustomerState::Waiting || customer.state == CustomerState::Ordering);
+    if ((finishedEating || timedOut) && orderDone) {
+        // 일어나서 나간다. 주문은 끝났으니 주문표를 지운다
+        if (customer.state == CustomerState::Ordering)
+            queue.erase(std::remove(queue.begin(), queue.end(), &customer), queue.end()); // 계산대 줄에서 빠진다
+        customer.state = CustomerState::Leaving;
+        customer.stateTime = 0.0f;
+        if (customer.order) {
+            orderManager->Remove(customer.order);
+            customer.order = nullptr;
+        }
+        customer.StandUp(); // 서 있으면 아무것도 안 한다
+        return false;
+    }
+    if (customer.state != CustomerState::Leaving || customer.IsSitting() || customer.IsMoving()) return false;
+
+    // 다 일어났거나 입구에 닿았다
+    glm::vec3 toEntrance = layout.entrance - customer.transform.position;
+    toEntrance.y = 0.0f;
+    if (glm::length(toEntrance) < 0.05f) return true;
+    // 자리마다 정해 둔 나가는 길로 입구까지 간다 (없으면 왔던 길을 거꾸로)
+    std::vector<glm::vec3> path;
+    if (customer.seatIndex >= 0 && customer.seatIndex < static_cast<int>(seats.size())) {
+        const Seat& seat = seats[customer.seatIndex];
+        if (!seat.exitPath.empty()) path = seat.exitPath;
+        else path.assign(seat.approachPath.rbegin(), seat.approachPath.rend());
+    }
+    path.push_back(layout.entrance);
+    customer.SetPath(path);
+    return false;
 }
 
 void CustomerManager::Spawn() {
@@ -171,7 +230,11 @@ Seat* CustomerManager::PickEmptySeat() {
 int CustomerManager::StartEatingAll() {
     int count = 0;
     for (const auto& customer : customers)
-        if (customer->state == CustomerState::Waiting && customer->StartEating()) ++count;
+        if (customer->state == CustomerState::Waiting && customer->StartEating()) {
+            customer->eatDuration = RandomRange(minEatSeconds, maxEatSeconds);
+            if (customer->order) customer->order->served = true; // 화면 위 주문표를 바로 숨긴다
+            ++count;
+        }
     return count;
 }
 
@@ -180,37 +243,73 @@ void CustomerManager::Render(ShaderManager& shaders) const {
 }
 
 void CustomerManager::RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view) const {
-    Mesh* quad = ResourceManager::Get().GetQuad();
-    Texture* icon = ResourceManager::Get().GetTexture(kOrderMarkerTexture);
-    if (!quad || !icon || !icon->IsLoaded()) return;
-    // 그림 비율대로: 가로가 orderMarkerSize
-    const float aspect = static_cast<float>(icon->GetHeight()) / static_cast<float>(icon->GetWidth());
-    const float markerWidth = orderMarkerSize;
-    const float markerHeight = orderMarkerSize * aspect;
+    ResourceManager& resources = ResourceManager::Get();
+    Mesh* quad = resources.GetQuad();
+    Texture* card = resources.GetTexture(kOrderCardTexture);
+    Texture* burger = resources.GetTexture(kOrderBurgerTexture);
+    if (!quad || !card || !card->IsLoaded() || !orderManager) return;
+    const float burgerAspect = burger && burger->IsLoaded()
+        ? static_cast<float>(burger->GetHeight()) / static_cast<float>(burger->GetWidth()) : 1.0f;
 
     shaders.SetBool("uUnlit", true);
     shaders.SetBool("uUseTexture", true);
-    shaders.SetVec3("uColor", glm::vec3(1.0f));
     shaders.SetFloat("uOpacity", 1.0f);
-    icon->Bind(0);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    // 스크린에 정렬된 빌보드: 뷰 행렬 회전(왼쪽 위 3x3)의 역행렬 = 전치행렬의 열이 카메라의 right·up·forward 축.
-    // 사각형(XY 평면, 정면 +Z)을 이 축으로 돌리면 항상 화면과 나란하고 시선을 향한다
-    const glm::vec3 right(view[0][0], view[1][0], view[2][0]);
-    const glm::vec3 up(view[0][1], view[1][1], view[2][1]);
-    const glm::vec3 forward(view[0][2], view[1][2], view[2][2]);
+
+    // 시점 방향 빌보드: 빌보드마다 자기 위치에서 카메라 위치를 향하는 방향을 정면으로 삼는다.
+    // 월드 위(0,1,0)는 그림이 옆으로 기울지 않게 가로 축을 정하는 데만 쓴다. 카메라 위치 = 뷰 행렬 역행렬의 이동 부분
+    const glm::vec3 cameraPosition = glm::vec3(glm::inverse(view)[3]);
+    const glm::vec3 worldUp(0.0f, 1.0f, 0.0f);
+    const glm::vec3 cameraRight(view[0][0], view[1][0], view[2][0]); // 바로 위·아래에서 볼 때 대신 쓴다
     for (const auto& customer : customers) {
-        if (!customer->visible || !customer->HasPlacedOrder()) continue;
+        if (!customer->visible || !customer->HasPlacedOrder() || !customer->order) continue;
         const glm::vec3 center =
-            customer->GetHeadTop() + glm::vec3(0.0f, orderMarkerGap + markerHeight * 0.5f, 0.0f);
-        glm::mat4 model(1.0f);
-        model[0] = glm::vec4(right * markerWidth, 0.0f);
-        model[1] = glm::vec4(up * markerHeight, 0.0f);
-        model[2] = glm::vec4(forward, 0.0f);
-        model[3] = glm::vec4(center, 1.0f);
-        shaders.SetMat4("uModel", model);
-        quad->Draw();
+            customer->GetHeadTop() + glm::vec3(0.0f, orderMarkerGap + orderMarkerSize * 0.5f, 0.0f);
+        const glm::vec3 offset = cameraPosition - center;
+        if (glm::length(offset) < 1e-4f) continue;
+        const glm::vec3 forward = glm::normalize(offset); // 사각형 정면(+Z)이 카메라를 향한다
+        glm::vec3 right = glm::cross(worldUp, forward);
+        right = glm::length(right) > 1e-4f ? glm::normalize(right) : cameraRight;
+        const glm::vec3 up = glm::cross(forward, right);
+        // layer번째 장: 가로·세로 크기, 카메라 쪽으로 띄우는 정도
+        auto draw = [&](float width, float height, int layer) {
+            glm::mat4 model(1.0f);
+            model[0] = glm::vec4(right * width, 0.0f);
+            model[1] = glm::vec4(up * height, 0.0f);
+            model[2] = glm::vec4(forward, 0.0f);
+            model[3] = glm::vec4(center + forward * (kOrderLayerGap * static_cast<float>(layer)), 1.0f);
+            shaders.SetMat4("uModel", model);
+            quad->Draw();
+        };
+
+        // 1) 하얀 둥근 카드 (깊이를 쓴다: 뒤의 다른 물체를 가린다)
+        card->Bind(0);
+        shaders.SetVec3("uColor", glm::vec3(1.0f));
+        shaders.SetFloat("uFillTop", 1.0f);
+        draw(orderMarkerSize, orderMarkerSize, 0);
+        // 2·3장은 같은 평면 위에 겹치므로 깊이를 쓰지 않고 그리는 순서대로 덮는다
+        glDepthMask(GL_FALSE);
+        glDepthFunc(GL_LEQUAL);
+        // 2) 남은 시간 카드: 같은 하얀 카드 그림에 색을 곱해서 초록~빨강.
+        //    남은 비율만큼 아래에서부터만 그려서 물이 빠지듯 높이가 줄어든다 (가운데로 줄이면 버거 뒤에 숨는다)
+        const Order& order = *customer->order;
+        const float ratio = orderManager->GetTimeLeftRatio(order);
+        if (ratio > 0.0f) {
+            shaders.SetVec3("uColor", OrderManager::TimerColor(orderManager->GetTimeLeft(order)));
+            shaders.SetFloat("uFillTop", ratio);
+            draw(orderMarkerSize, orderMarkerSize, 1);
+            shaders.SetFloat("uFillTop", 1.0f);
+        }
+        // 3) 투명 배경 버거
+        if (burger && burger->IsLoaded()) {
+            burger->Bind(0);
+            shaders.SetVec3("uColor", glm::vec3(1.0f));
+            const float width = orderMarkerSize * kOrderBurgerScale;
+            draw(width, width * burgerAspect, 2);
+        }
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_TRUE);
     }
 
     glDisable(GL_BLEND);

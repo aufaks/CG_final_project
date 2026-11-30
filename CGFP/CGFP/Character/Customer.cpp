@@ -239,6 +239,13 @@ void Customer::SitDown(const glm::vec3& seatPosition, float yawDegrees, float he
     if (!animator.Play(kStandToSitClip, false, kClipFade)) animator.Play(kSitIdleClip, true, kClipFade);
 }
 
+void Customer::StandUp() {
+    if (anim != Anim::Sit || standingUp) return;
+    standingUp = true;
+    // 앉기 클립을 거꾸로 틀면 앉은 자세 → 선 자세. 클립이 없으면 다음 Update에서 바로 선다
+    animator.PlayReverse(kStandToSitClip, kClipFade);
+}
+
 bool Customer::StartEating() {
     if (anim != Anim::Sit || state == CustomerState::Eating) return false;
     state = CustomerState::Eating;
@@ -286,9 +293,20 @@ void Customer::UpdateAnimation(float deltaTime, bool moving) {
         // 앉기 클립이 끝나면 앉아 있기 반복. 그동안 엉덩이를 좌석 위로 서서히 옮긴다.
         // 다 앉은 뒤에는 식사 중이면 먹기, 아니면 앉아 있기를 반복한다
         animator.speed = 1.0f;
+        if (standingUp && (animator.GetClipName() != kStandToSitClip || animator.IsFinished())) {
+            // 다 일어났다 (거꾸로 재생 끝, 또는 앉기 클립이 없음) → 선 자세로 돌아간다
+            standingUp = false;
+            sitBlend = 0.0f;
+            anim = Anim::Idle;
+            animator.ClearExtraRotations();
+            animator.Play(kIdleClip, true, kClipFade);
+            animator.Update(deltaTime);
+            return;
+        }
         if (animator.GetClipName() == kStandToSitClip) {
+            // 앉는 중이면 0 → 1, 일어나는 중(거꾸로)이면 1 → 0
             sitBlend = animator.GetProgress();
-            if (animator.IsFinished()) animator.Play(kSitIdleClip, true, kClipFade);
+            if (!standingUp && animator.IsFinished()) animator.Play(kSitIdleClip, true, kClipFade);
         } else {
             sitBlend = 1.0f;
             const bool eating = state == CustomerState::Eating && model.skinned.FindClip(kSitEatClip);

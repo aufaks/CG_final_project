@@ -32,12 +32,13 @@ public:
 
     void Update(float deltaTime);
     void Render(ShaderManager& shaders) const;
-    // 주문을 마친 손님 머리 위에 버거 그림을 빌보드(늘 카메라를 향함)로 그린다.
+    // 주문을 마친 손님 머리 위에 주문 표시를 빌보드(시점 방향: 카메라 위치를 바라봄)로 그린다.
+    // 하얀 둥근 카드 → 남은 시간만큼 높이가 줄어드는 색 카드(초록·노랑·빨강) → 버거 그림 순서로 세 장을 겹친다.
     // "map" 셰이더가 Use되고 uView·uProjection이 설정된 상태에서 부른다 (uUnlit으로 조명은 끈다)
     void RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view) const;
 
-    float orderMarkerSize = 0.3f;  // 그림 가로 길이(월드). 세로는 그림 비율대로
-    float orderMarkerGap = 0.2f;   // 정수리와 그림 아랫변 사이 간격(월드)
+    float orderMarkerSize = 0.3f;  // 카드 한 변(월드)
+    float orderMarkerGap = 0.2f;   // 정수리와 카드 아랫변 사이 간격(월드)
     // 앉아서 기다리는 손님을 모두 밥 먹게 한다. 음식 서빙이 생기기 전 테스트용 (PlayScene F 키)
     int StartEatingAll();
 
@@ -45,10 +46,12 @@ public:
     const std::vector<Seat>& GetSeats() const { return seats; }
 
     int maxTeams = 6;
-    float minSpawnSeconds = 10.0f;
-    float maxSpawnSeconds = 20.0f;
+    float minSpawnSeconds = 5.0f;
+    float maxSpawnSeconds = 10.0f;
     float minOrderDelay = 1.5f; // 계산대 맨 앞에 서서 메뉴 고민하는 시간
     float maxOrderDelay = 3.0f;
+    float minEatSeconds = 8.0f;  // 밥 먹는 시간. 지나면 일어나서 입구로 나간다
+    float maxEatSeconds = 12.0f;
 
     std::vector<std::unique_ptr<Customer>> customers;
 
@@ -56,6 +59,8 @@ private:
     void Spawn();
     void UpdateQueue();
     void UpdateOrdering(Customer& customer);
+    // 식사 → 일어나기 → 왔던 길을 거슬러 입구로. 입구에 닿으면 true (지워도 된다)
+    bool UpdateLeaving(Customer& customer);
     Seat* PickEmptySeat();
     float RandomRange(float minValue, float maxValue);
 
