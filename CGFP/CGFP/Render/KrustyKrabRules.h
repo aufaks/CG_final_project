@@ -9,6 +9,10 @@ struct KrustyKrabRules {
             center.z >= 2600.2f && center.z <= 2601.7f;
     }
     static bool StorageDoor(const std::string& material) { return material == "Freezerdoorrim1Mtl"; }
+    static bool OfficeDoor(const std::string& material, const glm::vec3& center) {
+        return material == "Door1Mtl" && center.x >= -2558.1f && center.x <= -2557.0f &&
+            center.z >= 2604.0f && center.z <= 2610.1f;
+    }
     static bool ReplacedFork(const std::string& material, const glm::vec3& center) {
         return material == "Panrack1Mtl" && center.x >= -2559.52f && center.x <= -2559.31f &&
             center.y >= -117.64f && center.y <= -113.87f && center.z >= 2616.39f && center.z <= 2617.55f;

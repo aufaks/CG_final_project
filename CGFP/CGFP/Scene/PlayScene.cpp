@@ -180,6 +180,11 @@ void PlayScene::LoadMap() {
         Collider(MapToWorld(kStorageDoor.min), MapToWorld(kStorageDoor.max)),
         MapToWorld(kStorageDoor.first), MapToWorld(kStorageDoor.second),
         map->GetKitchenStorageDoorMesh()));
+    // 주방 오른쪽 벽의 사장실 문은 같은 문 하나로 양방향 이동한다.
+    interactions.Add(std::make_unique<Door>(
+        Collider(MapToWorld(kOfficeDoor.min), MapToWorld(kOfficeDoor.max)),
+        MapToWorld(kOfficeDoor.first), MapToWorld(kOfficeDoor.second),
+        map->GetKitchenOfficeDoorMesh()));
     SetupIngredientBoxes();
     SetupTrayStack();
     // 그릴 본체와 조리 면의 위치는 집게리아 OBJ 원본 좌표를 사용한다.
@@ -214,6 +219,11 @@ void PlayScene::SetupCollisions() {
                               MapToWorld(glm::vec3(rect.maxX, top, rect.maxZ)));
         collisions.AddDropObstacle(volume);
         if (i >= 10 && i < 19) collisions.AddSupport(volume);
+    }
+    for (const auto& rect : kOfficeCollisionRects) {
+        addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
+        collisions.AddDropObstacle(Collider(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
+                                            MapToWorld(glm::vec3(rect.maxX, -109.0f, rect.maxZ))));
     }
     // 테이블과 통 의자는 맵의 손님 배치와 같은 좌표를 공유한다.
     for (const auto& table : kTablesInObj) {

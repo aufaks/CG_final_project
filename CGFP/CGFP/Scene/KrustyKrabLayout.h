@@ -22,6 +22,7 @@ inline const glm::vec3 kSaucePositions[] = { {-2559.55f, -121.72f, 2617.4f}, {-2
 struct DoorLayout { glm::vec3 min, max, first, second; };
 inline const DoorLayout kHallDoor = { {-2593.2f,-125.6f,2600.2f}, {-2586.9f,-113.8f,2601.7f}, {-2590.0f,kFloorY,2597.8f}, {-2590.0f,kFloorY,2603.8f} };
 inline const DoorLayout kStorageDoor = { {-2585.2f,-125.6f,2628.6f}, {-2576.3f,-114.4f,2631.1f}, {-2580.8f,kFloorY,2626.6f}, {-2580.8f,kFloorY,2633.2f} };
+inline const DoorLayout kOfficeDoor = { {-2558.1f,-125.6f,2604.0f}, {-2557.0f,-113.8f,2610.1f}, {-2560.6f,kFloorY,2607.0f}, {-2554.2f,kFloorY,2607.0f} };
 inline const glm::vec3 kGrillMin(-2579.93f,-125.23f,2601.89f), kGrillMax(-2573.53f,-121.89f,2605.39f);
 inline constexpr float kGrillX[] = { -2578.7f, -2576.7f, -2574.7f };
 inline constexpr float kGrillZ[] = { 2602.7f, 2604.1f };
@@ -58,6 +59,13 @@ inline constexpr CollisionRect kCollisionRects[] = {
     {-2607.1f,2645.0f,-2602.0f,2673.0f}, {-2607.1f,2678.0f,-2601.5f,2688.5f},
     {-2553.0f,2635.0f,-2547.7f,2659.0f}, {-2553.0f,2668.0f,-2547.7f,2688.5f},
     {-2578.0f,2684.0f,-2553.0f,2688.5f}
+};
+
+// 사장실 외곽. 주방과의 경계는 기존 주방 벽 충돌체를 공유한다.
+inline constexpr CollisionRect kOfficeCollisionRects[] = {
+    {-2557.2f,2600.7f,-2534.3f,2601.2f},
+    {-2535.0f,2601.2f,-2534.3f,2630.0f},
+    {-2557.2f,2629.7f,-2534.3f,2630.1f}
 };
 
 struct SeatInObj { glm::vec2 seat; std::vector<glm::vec2> path; };

@@ -1,5 +1,6 @@
 #include "Object/CollisionWorld.h"
 #include "Scene/KrustyKrabLayout.h"
+#include "Render/KrustyKrabRules.h"
 
 #include <cassert>
 #include <cmath>
@@ -51,13 +52,21 @@ int main() {
     using namespace KrustyKrabLayout;
     constexpr float mapScale = 1200.0f / 7033.67f;
     const glm::vec3 points[] = { kSpawnFeetInObj, kHallDoor.first, kHallDoor.second,
-                                 kStorageDoor.first, kStorageDoor.second };
+                                 kStorageDoor.first, kStorageDoor.second, kOfficeDoor.first, kOfficeDoor.second };
     for (const auto& point : points) for (const auto& rect : kCollisionRects) {
         const float r = radius / mapScale;
         const bool overlaps = point.x + r > rect.minX && point.x - r < rect.maxX &&
                               point.z + r > rect.minZ && point.z - r < rect.maxZ;
         assert(!overlaps);
     }
+    for (const auto& point : points) for (const auto& rect : kOfficeCollisionRects) {
+        const float r = radius / mapScale;
+        assert(!(point.x + r > rect.minX && point.x - r < rect.maxX &&
+                 point.z + r > rect.minZ && point.z - r < rect.maxZ));
+    }
+    assert(KrustyKrabRules::OfficeDoor("Door1Mtl", glm::vec3(-2557.5f, -120, 2607)));
+    assert(!KrustyKrabRules::OfficeDoor("Door1Mtl", glm::vec3(-2590, -120, 2601)));
+    assert(!KrustyKrabRules::OfficeDoor("Officewood1Mtl", glm::vec3(-2557.5f, -120, 2607)));
     CollisionWorld map;
     for (const auto& rect : kCollisionRects) {
         map.Add(Collider(glm::vec3(rect.minX * mapScale, -1.0f, rect.minZ * mapScale),
