@@ -84,7 +84,7 @@ void Animator::Update(float deltaTime) {
     for (const auto& [node, rotation] : extraRotations) {
         if (node >= 0 && node < static_cast<int>(pose.size())) pose[node].rotation = pose[node].rotation * rotation;
     }
-
+    if (postProcess) postProcess(pose);
     model->ComputeGlobalMatrices(pose, globals);
     model->ComputeBoneMatrices(globals, bones);
 }
@@ -121,7 +121,6 @@ void Animator::SetExtraRotation(int node, const glm::quat& rotation) {
     }
     extraRotations.emplace_back(node, rotation);
 }
-
 glm::mat4 Animator::GetNodeMatrix(int node) const {
     if (node < 0 || node >= static_cast<int>(globals.size())) return glm::mat4(1.0f);
     return globals[node];

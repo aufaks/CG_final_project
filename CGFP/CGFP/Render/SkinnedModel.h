@@ -73,6 +73,7 @@ public:
     const glm::vec3& GetBoundsMin() const { return boundsMin; } // 바인드 자세 기준
     const glm::vec3& GetBoundsMax() const { return boundsMax; }
     size_t GetNodeCount() const { return parents.size(); }
+    int GetParent(int node) const { return node >= 0 && node < static_cast<int>(parents.size()) ? parents[node] : -1; }
     bool IsLoaded() const { return !primitives.empty(); }
 
 private:

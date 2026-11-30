@@ -1,6 +1,7 @@
 #pragma once
 #include "Render/SkinnedModel.h"
 
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,7 +31,8 @@ public:
     // 클립 자세 위에 더하는 노드 로컬 회전 (클립 회전 뒤에 곱한다). 앉았을 때 무릎 펴기처럼 클립을 조금 고칠 때 쓴다.
     void SetExtraRotation(int node, const glm::quat& rotation);
     void ClearExtraRotations() { extraRotations.clear(); }
-
+    // 매 프레임 클립 자세(노드 로컬)를 만든 뒤, 전역 행렬을 계산하기 전에 부른다. 자세를 직접 고칠 때 쓴다 (스폰지밥 팔)
+    std::function<void(std::vector<NodePose>& pose)> postProcess;
     float speed = 1.0f; // 재생 속도 배율
 
 private:

@@ -6,7 +6,9 @@
 #include "Render/ShaderManager.h"
 #include "Render/Texture.h"
 
+#include <algorithm>
 #include <cmath>
+#include <iostream>
 
 namespace {
 constexpr float kEyeHeightRatio = 0.88f;     // 키 대비 카메라 높이 (모델의 실제 눈 0.78보다 조금 높게)
@@ -37,6 +39,11 @@ constexpr float kIdleArmSwayAngle = 6.0f;
 constexpr float kIdleArmSwaySpeed = 1.3f;
 constexpr float kIdleBodySwayAngle = 2.0f;
 constexpr float kIdleBodySwaySpeed = 0.9f;
+
+// glTF(Mixamo) 팔 보정 (FitArmsOutsideBody)
+constexpr float kArmOutwardAngle = 20.0f;     // 서 있을 때: 소매와 팔을 일직선으로 펴고, 수직에서 바깥쪽으로 벌리는 각도(도). 작을수록 차렷 자세
+constexpr float kArmOutwardWalkAngle = 24.0f; // 걸을 때 (walkBlend로 섞는다). 걷기 클립은 몸을 낮춰서 조금 더 벌린다
+constexpr float kArmWalkSwingAngle = 30.0f;   // 걸을 때 팔을 앞뒤로 흔드는 최대 각도(도). 다리와 반대로
 
 // glTF 클립 (tools/mixamo_to_gltf.py가 FBX 파일 이름을 클립 이름으로 쓴다)
 const char* kIdleClip = "Idle";
@@ -117,6 +124,7 @@ bool Player::LoadSkinnedModel(const std::string& gltfPath, float height) {
     animator.SetModel(skinned.get());
     animator.Play(kIdleClip, true, 0.0f);
     animator.Update(0.0f);
+    FitArmsOutsideBody();
 
     // 발이 원점, 가로·앞뒤 중심이 원점에 오게 옮기고 키를 height로 맞춘다 (바인드 자세 기준)
     const glm::vec3 boundsMin = skinned->GetBoundsMin();
@@ -131,6 +139,116 @@ bool Player::LoadSkinnedModel(const std::string& gltfPath, float height) {
     eyeForward = (boundsMax.z - pivot.z) * scale + height * kEyeForwardMargin;
     firstPersonNear = height * kFirstPersonNearRatio;
     return true;
+}
+
+void Player::FitArmsOutsideBody() {
+    // 스폰지밥은 Mixamo에서 팔꿈치 마커가 소매 끝에 찍혀서, 위팔 뼈(LeftArm)는 짧은 소매만,
+    // 아래팔 뼈(LeftForeArm)는 가느다란 팔 전체를 움직인다. 사람용 클립의 팔 동작을 그대로 쓰면 소매 끝에서 꺾이고(ㄱ자),
+    // 좌우 팔·손목 동작이 달라 비대칭이 되고, 척추를 굽히고 기울여서 상자 몸통이 꺾인다.
+    // → 상체는 클립을 쓰지 않고 매 프레임 직접 정한다 (AdjustArmPose):
+    //   (1) 몸통·어깨 뼈는 바인드 자세 그대로 똑바로 (단단한 스펀지 몸통, 어깨 높이 좌우 같음)
+    //   (2) 소매와 팔은 일직선으로, 수직에서 바깥쪽으로 벌리고, 걸을 때는 다리와 반대로 앞뒤로 흔든다
+    //   (3) 손목·손가락은 바인드 자세 그대로 (꺾이지 않게)
+    //   팔 방향은 각 팔의 바인드 자세에서 출발해 돌리므로, 바인드가 거울 대칭인 이 모델에서는 양팔이 정확히 대칭이 된다.
+    //   양팔 메시와 가중치는 모델 데이터에서 맞춘다 (tools/mirror_arm_gltf.py)
+    //   몸통·다리 메시는 뼈대 중심선(x = 0)에 맞춰 둔다 (Blender에서 수정). 어긋나 있으면 팔이 대칭이어도 몸통 기준으로 비대칭으로 보인다
+    const std::vector<NodePose>& rest = skinned->GetRestPose();
+    std::vector<glm::mat4> restGlobals;
+    skinned->ComputeGlobalMatrices(rest, restGlobals);
+    auto restRotation = [&](int node) {
+        const glm::mat3 m(restGlobals[node]);
+        return glm::mat3(glm::normalize(m[0]), glm::normalize(m[1]), glm::normalize(m[2]));
+    };
+
+    torsoNodes.clear();
+    torsoRest.clear();
+    for (const char* name : { "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftShoulder", "RightShoulder" }) { // 부모부터
+        const int node = skinned->FindNode(name);
+        if (node < 0) continue;
+        torsoNodes.push_back(node);
+        torsoRest.push_back(restRotation(node));
+    }
+    const char* sides[2] = { "Left", "Right" };
+    for (int side = 0; side < 2; ++side) {
+        const std::string prefix = sides[side];
+        ArmRig& arm = arms[side];
+        arm.upper = skinned->FindNode(prefix + "Arm");
+        arm.lower = skinned->FindNode(prefix + "ForeArm");
+        if (arm.upper < 0 || arm.lower < 0) return; // 뼈 이름이 다른 모델은 손대지 않는다
+        arm.upperRest = restRotation(arm.upper);
+        arm.lowerRest = restRotation(arm.lower);
+        arm.keepRest.clear();
+        for (const char* part : { "Hand", "HandIndex1", "HandIndex2", "HandIndex3", "HandMiddle1", "HandMiddle2", "HandMiddle3",
+                                  "HandRing1", "HandRing2", "HandRing3", "HandThumb1", "HandThumb2", "HandThumb3" })
+            if (const int node = skinned->FindNode(prefix + part); node >= 0) arm.keepRest.push_back(node);
+        footNodes[side] = skinned->FindNode(prefix + "Foot");
+    }
+
+    // 걷기 클립에서 두 발이 앞뒤로 가장 멀어지는 거리. 팔 흔들기를 발 위치에 맞추는 기준
+    walkStride = 0.0f;
+    if (const SkinnedModel::Clip* walk = skinned->FindClip(kWalkClip); walk && footNodes[0] >= 0 && footNodes[1] >= 0) {
+        std::vector<NodePose> pose;
+        std::vector<glm::mat4> globals;
+        for (int i = 0; i < 48; ++i) {
+            pose = rest;
+            skinned->SampleClip(*walk, walk->duration * static_cast<float>(i) / 48.0f, pose);
+            skinned->ComputeGlobalMatrices(pose, globals);
+            walkStride = std::max(walkStride, std::abs(globals[footNodes[1]][3].z - globals[footNodes[0]][3].z));
+        }
+    }
+    animator.postProcess = [this](std::vector<NodePose>& pose) { AdjustArmPose(pose); };
+    animator.Update(0.0f);
+}
+
+void Player::AdjustArmPose(std::vector<NodePose>& pose) const {
+    std::vector<glm::mat4> globals;
+    skinned->ComputeGlobalMatrices(pose, globals);
+    auto rotationOf = [&](int node) { // 전역 회전 (크기 성분 제거)
+        const glm::mat3 m(globals[node]);
+        return glm::mat3(glm::normalize(m[0]), glm::normalize(m[1]), glm::normalize(m[2]));
+    };
+    // node의 전역 회전이 desired가 되도록 로컬 회전을 바꾸고 전역 행렬을 다시 계산한다
+    auto setGlobalRotation = [&](int node, const glm::mat3& desired) {
+        const int parent = skinned->GetParent(node);
+        const glm::mat3 parentRotation = parent >= 0 ? rotationOf(parent) : glm::mat3(1.0f);
+        pose[node].rotation = glm::normalize(glm::quat_cast(glm::transpose(parentRotation) * desired));
+        skinned->ComputeGlobalMatrices(pose, globals);
+    };
+    // 방향 a를 방향 b로 돌리는 가장 작은 회전
+    auto rotationBetween = [](glm::vec3 a, glm::vec3 b) {
+        a = glm::normalize(a);
+        b = glm::normalize(b);
+        const glm::vec3 axis = glm::cross(a, b);
+        const float c = glm::dot(a, b);
+        if (glm::length(axis) < 1e-6f) return glm::mat3(1.0f);
+        const glm::mat3 k(0.0f, axis.z, -axis.y, -axis.z, 0.0f, axis.x, axis.y, -axis.x, 0.0f); // 외적 행렬 (열 우선)
+        return glm::mat3(1.0f) + k + k * k * (1.0f / (1.0f + c));
+    };
+
+    // (1) 몸통·어깨를 바인드 자세로 (다리·엉덩이 움직임과 위아래 출렁임은 그대로)
+    for (size_t i = 0; i < torsoNodes.size(); ++i) setGlobalRotation(torsoNodes[i], torsoRest[i]);
+
+    // (2) 걸음에 맞춘 팔 흔들기: 오른발이 앞(+Z)에 있을수록 왼팔이 앞으로, 오른팔이 뒤로 간다 (-1 ~ 1)
+    float swing = 0.0f;
+    if (walkStride > 1e-4f && footNodes[0] >= 0 && footNodes[1] >= 0) {
+        const float ahead = globals[footNodes[1]][3].z - globals[footNodes[0]][3].z;
+        swing = glm::clamp(ahead / walkStride, -1.0f, 1.0f) * walkBlend;
+    }
+    const float outwardAngle = glm::radians(glm::mix(kArmOutwardAngle, kArmOutwardWalkAngle, walkBlend));
+    for (int side = 0; side < 2; ++side) {
+        const ArmRig& arm = arms[side];
+        if (arm.upper < 0 || arm.lower < 0) return;
+        const float outward = side == 0 ? 1.0f : -1.0f; // 왼팔은 +X, 오른팔은 -X 쪽이 바깥
+        const float swingAngle = glm::radians(kArmWalkSwingAngle) * swing * (side == 0 ? 1.0f : -1.0f);
+        // 아래로 늘어진 방향(바깥쪽 outwardAngle)을 X축 둘레로 swingAngle만큼 앞(+Z)으로 돌린 방향
+        const glm::vec3 direction(outward * std::sin(outwardAngle), -std::cos(outwardAngle) * std::cos(swingAngle),
+                                  std::cos(outwardAngle) * std::sin(swingAngle));
+        // 소매와 팔을 같은 방향으로 (일직선). 각 뼈의 바인드 자세에서 출발해 돌린다
+        setGlobalRotation(arm.upper, rotationBetween(arm.upperRest[1], direction) * arm.upperRest);
+        setGlobalRotation(arm.lower, rotationBetween(arm.lowerRest[1], direction) * arm.lowerRest);
+        // (3) 손목·손가락은 바인드 자세 그대로
+        for (int node : arm.keepRest) pose[node].rotation = skinned->GetRestPose()[node].rotation;
+    }
 }
 
 void Player::Spawn(const glm::vec3& feetPosition, float yawDegrees) {

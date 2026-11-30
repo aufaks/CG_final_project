@@ -64,6 +64,18 @@ private:
 
     // glTF 뼈대 애니메이션 모델 (있으면 위의 OBJ 부위 애니메이션 대신 클립을 재생한다)
     std::unique_ptr<SkinnedModel> skinned;
+    void FitArmsOutsideBody(); // 매 프레임 몸통을 똑바로 세우고 소매와 팔을 일직선으로 맞추도록 Animator에 연결한다
+    void AdjustArmPose(std::vector<NodePose>& pose) const;
+    std::vector<int> torsoNodes;        // Spine, Spine1, Spine2, Neck, Head, 양쪽 Shoulder (부모부터)
+    std::vector<glm::mat3> torsoRest;   // 위 뼈들의 바인드 자세 전역 회전
+    struct ArmRig {
+        int upper = -1, lower = -1;      // Arm(소매), ForeArm(가는 팔)
+        glm::mat3 upperRest{ 1.0f }, lowerRest{ 1.0f }; // 바인드 자세 전역 회전
+        std::vector<int> keepRest;       // 바인드 자세로 고정하는 손목·손가락
+    };
+    ArmRig arms[2];                     // [0] 왼팔, [1] 오른팔
+    int footNodes[2] = { -1, -1 };      // LeftFoot, RightFoot
+    float walkStride = 0.0f;            // 걷기 클립에서 두 발의 앞뒤 최대 거리 (모델 공간)
     Animator animator;
     float walkClipSpeed = 1.0f; // Walk 클립 1배속일 때 발이 미끄러지지 않는 이동 속도(월드/초)
 

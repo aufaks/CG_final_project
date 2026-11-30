@@ -44,6 +44,15 @@ blender --background --factory-startup --python tools/mixamo_to_gltf.py -- FishG
 
 `anim/<캐릭터>.gltf`가 생기면 게임에서 바로 쓴다 (`Order/CustomerManager.cpp`의 모델 목록).
 
+### 스폰지밥 양팔 맞추기
+
+스폰지밥 원본 모델은 양팔 모양이 다르다 (오른손은 주먹, 왼손은 손가락을 펴서 더 길고, 소매가 붙는 위치도 다르다).
+그대로 쓰면 왼팔이 처지고 소매가 어긋나 보이므로, `SpongeBob.gltf`를 다시 만들었으면 오른팔을 왼쪽으로 거울 복사한다.
+
+```
+python tools/mirror_arm_gltf.py CGFP/obj/mixamo/anim/SpongeBob.gltf --from Right
+```
+
 ## 4. Mixamo 없이 다른 캐릭터 애니메이션 옮기기 (Fred, Morty)
 
 Mixamo에서 리깅하지 않은 캐릭터는 FishG의 뼈대·클립을 체형에 맞춰 옮겨서(리타깃) 만든다.
