@@ -429,3 +429,5 @@ FodyWeavers.xsd
 
 !CGFP/CGFP/obj/
 !CGFP/CGFP/obj/**
+# 게임 세이브 파일 (실행할 때 만들어진다)
+CGFP/CGFP/save/

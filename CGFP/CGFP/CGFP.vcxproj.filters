@@ -102,6 +102,9 @@
     <ClCompile Include="Character\Krabs.cpp">
       <Filter>카메라·캐릭터</Filter>
     </ClCompile>
+    <ClCompile Include="Core\SaveManager.cpp">
+      <Filter>코어</Filter>
+    </ClCompile>
     <ClCompile Include="Character\Animator.cpp">
       <Filter>카메라·캐릭터</Filter>
     </ClCompile>
@@ -208,6 +211,9 @@
     </ClInclude>
     <ClInclude Include="Character\Krabs.h">
       <Filter>카메라·캐릭터</Filter>
+    </ClInclude>
+    <ClInclude Include="Core\SaveManager.h">
+      <Filter>코어</Filter>
     </ClInclude>
     <ClInclude Include="Object\Collider.h">
       <Filter>오브젝트</Filter>
