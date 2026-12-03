@@ -1,10 +1,131 @@
 #pragma once
-#include "Cooking/Ingredient.h"
+#include "Cooking/BurgerData.h"
+#include "Cooking/TrayStack.h"
+#include <random>
 
-#include <vector>
-
-// 접시: 재료 스택
-class Plate : public InteractableObject {
+class PlatePickup : public PickupObject {
 public:
-    std::vector<Ingredient*> stack;
+    explicit PlatePickup(std::unique_ptr<Model> model)
+        : PickupObject(std::move(model), glm::mat4(1.0f)) {}
+
+    const InteractableObject* GetSupport() const override { return tray; }
+    glm::mat4 GetMatrix() const override {
+        if (!tray) return PickupObject::GetMatrix();
+        const glm::vec3 min = GetModel().GetBoundsMin();
+        const glm::vec3 center = (min + GetModel().GetBoundsMax()) * 0.5f;
+        const glm::vec3 offset(TrayPickup::kBurgerOffsetX - center.x, 0.019f - min.y, -center.z);
+        return glm::translate(tray->GetMatrix(), offset);
+    }
+
+    Collider GetWorldCollider() const override {
+        const glm::mat4 matrix = GetMatrix();
+        Collider bounds = Collider::FromLocalBounds(GetModel().GetBoundsMin() - glm::vec3(0.01f),
+            GetModel().GetBoundsMax() + glm::vec3(0.01f), matrix);
+        for (const auto& layer : layers) {
+            const Collider layerBounds = Collider::FromLocalBounds(layer.model->GetBoundsMin(),
+                layer.model->GetBoundsMax(), matrix * layer.localMatrix);
+            bounds.min = glm::min(bounds.min, layerBounds.min);
+            bounds.max = glm::max(bounds.max, layerBounds.max);
+        }
+        return bounds;
+    }
+
+    void UseOn(Player& player, InteractableObject* target) override {
+        auto* selected = dynamic_cast<TrayPickup*>(target);
+        if (!selected || !selected->SetPlate(this)) return;
+        tray = selected;
+        player.heldObject = nullptr;
+    }
+
+    void OnInteract(Player& player) override {
+        if (player.heldObject) return;
+        if (tray) {
+            tray->RemovePlate(this);
+            tray = nullptr;
+        }
+        PickupObject::OnInteract(player);
+    }
+
+    void OnObjectRemoving(const InteractableObject* object) override {
+        if (tray == object) {
+            SetWorldMatrix(GetMatrix());
+            tray = nullptr;
+        }
+    }
+
+    void UpdateHeld(const Player& player) override { UpdateHeldFlatItem(player); }
+    const BurgerData& GetBurgerData() const { return burger; }
+
+    void AddIngredient(std::shared_ptr<const Model> model, const Ingredient& ingredient) {
+        AddLayer(std::move(model), ingredient);
+    }
+    bool AddSauce(IngredientType type) {
+        auto sauce = std::make_shared<Model>();
+        const char* path = type == IngredientType::Ketchup
+            ? "obj/imported/burger-ingredients/KetchupPoured.obj"
+            : "obj/imported/burger-ingredients/MustardPoured.obj";
+        if (!sauce->LoadObj(path)) return false;
+        static std::mt19937 random{std::random_device{}()};
+        const float angle = std::uniform_real_distribution<float>(0.0f, glm::radians(360.0f))(random);
+        AddLayer(std::move(sauce), Ingredient(type), angle);
+        return true;
+    }
+    void DrawContents(ShaderManager& shaders, const glm::mat4& matrix, const glm::vec3& camera, float opacity = 1.0f) const {
+        for (const auto& layer : layers)
+            layer.model->Draw(shaders, matrix * layer.localMatrix, camera, opacity);
+    }
+    void DrawContentsGeometry(ShaderManager& shaders, const glm::mat4& matrix) const {
+        for (const auto& layer : layers) {
+            shaders.SetMat4("uModel", matrix * layer.localMatrix);
+            layer.model->DrawGeometry();
+        }
+    }
+
+private:
+    struct Layer {
+        std::shared_ptr<const Model> model; // 재료 오브젝트가 사라져도 모델은 접시가 보관한다.
+        glm::mat4 localMatrix{1.0f};
+    };
+    void AddLayer(std::shared_ptr<const Model> model, const Ingredient& ingredient, float angle = 0.0f) {
+        const IngredientType type = ingredient.GetType();
+        const glm::vec3 min = model->GetBoundsMin();
+        const glm::vec3 max = model->GetBoundsMax();
+        float heightScale = 1.0f;
+        float heightContribution = 1.0f;
+        switch (type) {
+        case IngredientType::Top_Bun:
+            heightScale = 0.65f;
+            break;
+        case IngredientType::Lettuce:
+            heightScale = 0.75f;
+            heightContribution = 0.8f;
+            break;
+        case IngredientType::Cheese:
+        case IngredientType::Pickle:
+        case IngredientType::Tomato:
+        case IngredientType::Onion:
+            heightContribution = 0.8f;
+            break;
+        default:
+            break;
+        }
+        const bool sauce = type == IngredientType::Ketchup || type == IngredientType::Mustard;
+        const float gap = sauce ? 0.0008f : 0.0005f;
+        const float y = stackTop + gap - min.y * heightScale;
+        const glm::vec3 center((min.x + max.x) * 0.5f, 0.0f, (min.z + max.z) * 0.5f);
+        Layer layer;
+        layer.model = std::move(model);
+        layer.localMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, y, 0.0f)) *
+            glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0.0f, 1.0f, 0.0f)) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, heightScale, 1.0f)) *
+            glm::translate(glm::mat4(1.0f), -center);
+        // 채소는 다음 재료에 살짝 눌리고, 평면 소스는 높이를 거의 차지하지 않는다.
+        stackTop += gap + (sauce ? 0.0f : (max.y - min.y) * heightScale * heightContribution);
+        layers.push_back(std::move(layer));
+        burger.AddIngredient(ingredient);
+    }
+    std::vector<Layer> layers;
+    BurgerData burger;
+    TrayPickup* tray = nullptr;
+    float stackTop = 0.010f; // 접시 중앙 높이
 };

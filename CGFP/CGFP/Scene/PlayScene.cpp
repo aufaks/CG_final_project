@@ -7,6 +7,7 @@
 #include "Cooking/Grill.h"
 #include "Cooking/TrayStack.h"
 #include "Cooking/CupStack.h"
+#include "Cooking/Plate.h"
 #include "Object/Door.h"
 #include "Object/PickupObject.h"
 #include "Object/Ray.h"
@@ -25,6 +26,7 @@ namespace {
 using namespace KrustyKrabLayout;
 const char* kSpatulaPath = "obj/imported/spatula-spongebob/SpatulaSpongebob.obj";
 const char* kTrayPath = "obj/imported/fast-food-tray/FastFoodTray.obj";
+const char* kPlatePath = "obj/props/plate/plate.obj";
 const char* kCupPath = "obj/props/coke/coke-cup.obj";
 const char* kIngredientModels[] = {
     "BottomBun.obj", "Patty.obj", "Lettuce.obj", "Cheese.obj", "Pickle.obj",
@@ -137,6 +139,7 @@ void PlayScene::Exit() {
     pendingIngredient.reset();
     pendingTray = false;
     pendingCup = false;
+    pendingPlate = false;
     customerManager.customers.clear(); // 손님 메시(GL 버퍼)는 컨텍스트가 살아 있을 때 지운다
     squidward.Unload();
     squidwardLoaded = false;
@@ -286,6 +289,7 @@ void PlayScene::LoadMap() {
     SetupIngredientBoxes();
     SetupTrayStack();
     SetupCupStack();
+    SetupPlateStack();
     // 그릴 본체와 조리 면의 위치는 집게리아 OBJ 원본 좌표를 사용한다.
     std::vector<glm::vec3> grillPositions;
     for (float x : kGrillX)
@@ -415,6 +419,10 @@ void PlayScene::Update(float deltaTime) {
         DispenseCup();
         pendingCup = false;
     }
+    if (pendingPlate) {
+        DispensePlate();
+        pendingPlate = false;
+    }
     orderManager.Update(deltaTime);
     if (map) customerManager.Update(deltaTime);
     if (squidwardLoaded) squidward.Update(deltaTime);
@@ -465,6 +473,28 @@ void PlayScene::DispenseCup() {
     cup->OnInteract(player);
     cup->UpdateHeld(player);
     interactions.Add(std::move(cup));
+}
+
+void PlayScene::SetupPlateStack() {
+    auto plate = std::make_unique<Model>();
+    if (!plate->LoadObj(kPlatePath)) return;
+
+    const glm::mat4 base = glm::translate(glm::mat4(1.0f),
+        MapToWorld(kPlateStackPosition) - glm::vec3(0.0f, plate->GetBoundsMin().y, 0.0f));
+    interactions.Add(std::make_unique<TrayStack>(std::move(plate), base,
+        [this] { pendingPlate = true; }, 4, 0.024f));
+}
+
+void PlayScene::DispensePlate() {
+    if (player.heldObject) return;
+
+    auto model = std::make_unique<Model>();
+    if (!model->LoadObj(kPlatePath)) return;
+
+    auto plate = std::make_unique<PlatePickup>(std::move(model));
+    plate->OnInteract(player);
+    plate->UpdateHeld(player);
+    interactions.Add(std::move(plate));
 }
 
 void PlayScene::SetupIngredientBoxes() {
@@ -548,14 +578,24 @@ void PlayScene::Render() {
         } else if (auto* pickup = dynamic_cast<PickupObject*>(object.get())) {
             const auto* ingredient = dynamic_cast<IngredientPickup*>(pickup);
             if (ingredient && (ingredient->IsAttached() || ingredient->IsOnSpatula())) continue;
-            const auto* cup = dynamic_cast<CupPickup*>(pickup);
-            if (cup && cup->GetTray() == player.heldObject && cup->GetTray()) continue;
-            if (pickup != spatulaPickup && pickup != player.heldObject) {
-                pickup->GetModel().Draw(shaders, pickup->GetMatrix(), camera.position);
-                if (const auto* tray = dynamic_cast<TrayPickup*>(pickup)) tray->DrawContents(shaders, camera.position);
-            }
+            if (pickup == spatulaPickup || pickup == player.heldObject ||
+                (player.heldObject && pickup->GetSupport() == player.heldObject)) continue;
+            pickup->GetModel().Draw(shaders, pickup->GetMatrix(), camera.position);
+            if (const auto* plate = dynamic_cast<PlatePickup*>(pickup))
+                plate->DrawContents(shaders, plate->GetMatrix(), camera.position);
         }
     }
+
+    const auto drawTrayContents = [&](const TrayPickup& tray, const glm::mat4& matrix, float opacity) {
+        const glm::mat4 transform = matrix * glm::inverse(tray.GetMatrix());
+        if (const auto* cup = tray.GetCup())
+            cup->GetModel().Draw(shaders, transform * cup->GetMatrix(), camera.position, opacity);
+        if (const auto* plate = dynamic_cast<const PlatePickup*>(tray.GetPlate())) {
+            const glm::mat4 plateMatrix = transform * plate->GetMatrix();
+            plate->GetModel().Draw(shaders, plateMatrix, camera.position, opacity);
+            plate->DrawContents(shaders, plateMatrix, camera.position, opacity);
+        }
+    };
 
     const auto* traySurface = dynamic_cast<TrayPlacementSurface*>(focusedObject);
     const auto* heldTray = dynamic_cast<TrayPickup*>(player.heldObject);
@@ -566,10 +606,7 @@ void PlayScene::Render() {
         glDepthMask(GL_FALSE);
         const glm::mat4 preview = traySurface->Placement(heldTray->GetModel());
         heldTray->GetModel().Draw(shaders, preview, camera.position, 0.25f);
-        if (const auto* cup = heldTray->GetCup()) {
-            const glm::mat4 cupLocal = glm::inverse(heldTray->GetMatrix()) * cup->GetMatrix();
-            cup->GetModel().Draw(shaders, preview * cupLocal, camera.position, 0.25f);
-        }
+        drawTrayContents(*heldTray, preview, 0.25f);
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
     }
@@ -590,7 +627,15 @@ void PlayScene::Render() {
         shaders.SetMat4("uView", view);
         const glm::mat4 outlinedMatrix = focusedPickup ? focusedPickup->GetMatrix() :
             (focusedStack ? focusedStack->GetMatrix() : (focusedBox ? focusedBox->transform.GetMatrix() : mapMatrix));
-        shaders.SetMat4("uModel", outlinedMatrix);
+
+        const auto drawOutlineGeometry = [&](const glm::mat4& matrix) {
+            shaders.SetMat4("uModel", matrix);
+            if (focusedStack) focusedStack->DrawGeometry(shaders, matrix);
+            else if (outlineModel) outlineModel->DrawGeometry();
+            else outlineMesh->Draw();
+            if (const auto* plate = dynamic_cast<const PlatePickup*>(focusedPickup))
+                plate->DrawContentsGeometry(shaders, matrix);
+        };
 
         glEnable(GL_STENCIL_TEST);
         glStencilMask(0xFF);
@@ -599,9 +644,7 @@ void PlayScene::Render() {
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glDepthMask(GL_FALSE);
         glDepthFunc(GL_LEQUAL);
-        if (focusedStack) focusedStack->DrawGeometry(shaders, outlinedMatrix);
-        else if (outlineModel) outlineModel->DrawGeometry();
-        else outlineMesh->Draw(); // 원래 형상에서 화면에 보이는 픽셀만 스텐실에 표시
+        drawOutlineGeometry(outlinedMatrix);
 
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glStencilFunc(GL_NOTEQUAL, 1, 0xFF);
@@ -613,10 +656,7 @@ void PlayScene::Render() {
         const glm::mat4 expanded = outlinedMatrix * glm::translate(glm::mat4(1.0f), center) *
             glm::scale(glm::mat4(1.0f), glm::vec3(1.08f, 1.05f, 1.08f)) *
             glm::translate(glm::mat4(1.0f), -center);
-        shaders.SetMat4("uModel", expanded);
-        if (focusedStack) focusedStack->DrawGeometry(shaders, expanded);
-        else if (outlineModel) outlineModel->DrawGeometry();
-        else outlineMesh->Draw();
+        drawOutlineGeometry(expanded);
 
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LESS);
@@ -634,10 +674,10 @@ void PlayScene::Render() {
             if (const auto* patty = tool->GetPatty())
                 patty->GetModel().Draw(shaders, tool->PattyMatrix(), camera.position);
         }
-        if (const auto* tray = dynamic_cast<TrayPickup*>(held)) {
-            tray->DrawContents(shaders, camera.position);
-            if (const auto* cup = tray->GetCup()) cup->GetModel().Draw(shaders, cup->GetMatrix(), camera.position);
-        }
+        if (const auto* tray = dynamic_cast<TrayPickup*>(held))
+            drawTrayContents(*tray, tray->GetMatrix(), 1.0f);
+        if (const auto* plate = dynamic_cast<PlatePickup*>(held))
+            plate->DrawContents(shaders, plate->GetMatrix(), camera.position);
     }
 
     DrawOrderTickets(width, height);

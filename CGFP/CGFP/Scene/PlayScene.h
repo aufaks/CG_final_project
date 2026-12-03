@@ -34,9 +34,11 @@ private:
     void SetupIngredientBoxes();
     void SetupTrayStack();
     void SetupCupStack();
+    void SetupPlateStack();
     void SetupCollisions();
     void DispenseTray();
     void DispenseCup();
+    void DispensePlate();
     void DispenseIngredient(IngredientType type);
     glm::vec3 MapToWorld(const glm::vec3& objPosition) const; // 맵 OBJ 좌표 → 월드 좌표
     void DrawOrderTickets(int width, int height);
@@ -67,6 +69,7 @@ private:
     std::optional<IngredientType> pendingIngredient;
     bool pendingTray = false;
     bool pendingCup = false;
+    bool pendingPlate = false;
     bool squidwardLoaded = false;
     bool customersLoaded = false;
     bool loadRequested = false; // 첫 프레임은 화면을 먼저 그리고, 다음 Update에서 맵을 읽는다

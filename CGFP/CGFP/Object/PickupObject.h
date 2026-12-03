@@ -16,7 +16,7 @@ public:
     const Model& GetModel() const { return *model; }
     Model& GetModel() { return *model; }
     std::shared_ptr<const Model> GetSharedModel() const { return model; }
-    const glm::mat4& GetMatrix() const { return matrix; }
+    virtual glm::mat4 GetMatrix() const { return matrix; }
 
     virtual void Use(Player&) {} // 도구별 사용 동작은 파생 클래스에서 구현한다.
     virtual void UseOn(Player& player, InteractableObject*) { Use(player); }
@@ -33,6 +33,19 @@ public:
         matrix = glm::rotate(matrix, glm::radians(-50.0f), glm::vec3(1, 0, 0));
     }
 protected:
+    void UpdateHeldFlatItem(const Player& player) {
+        const glm::vec3 forward = player.camera.GetForward();
+        const glm::vec3 right = player.camera.GetRight();
+        const glm::vec3 up = glm::normalize(glm::cross(right, forward));
+        glm::mat4 matrix(1.0f);
+        matrix[0] = glm::vec4(right, 0.0f);
+        matrix[1] = glm::vec4(up, 0.0f);
+        matrix[2] = glm::vec4(-forward, 0.0f);
+        matrix[3] = glm::vec4(player.camera.position + forward * 0.75f + right * 0.27f - up * 0.20f, 1.0f);
+        matrix = glm::rotate(matrix, glm::radians(55.0f), glm::vec3(1, 0, 0));
+        const glm::vec3 center = (GetModel().GetBoundsMin() + GetModel().GetBoundsMax()) * 0.5f;
+        SetHeldMatrix(glm::translate(matrix, -center));
+    }
     void SetHeldMatrix(const glm::mat4& heldMatrix) { matrix = heldMatrix; }
     void SetWorldMatrix(const glm::mat4& worldMatrix) { matrix = worldMatrix; falling = false; settling = false; UpdateBounds(); }
     virtual glm::mat4 RestOrientation() const { return glm::mat4(1.0f); }

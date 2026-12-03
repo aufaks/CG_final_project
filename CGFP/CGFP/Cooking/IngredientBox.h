@@ -4,7 +4,7 @@
 #include "Render/ShaderManager.h"
 #include "Render/Texture.h"
 #include "Object/PickupObject.h"
-#include "Cooking/TrayStack.h"
+#include "Cooking/Plate.h"
 #include <cmath>
 #include <functional>
 
@@ -33,7 +33,7 @@ public:
         StartFalling(pattyMatrix, player.transform.position.y, player.GetCollisionWorld(),
                      player.camera.position, player.camera.GetFlatForward());
     }
-    void AttachToTray() { onSpatula = false; attached = true; Destroy(); }
+    void AttachToPlate() { onSpatula = false; attached = true; Destroy(); }
     bool IsOnSpatula() const { return onSpatula; }
     void Update(float deltaTime) override {
         PickupObject::Update(deltaTime);
@@ -42,15 +42,15 @@ public:
     std::optional<CookState> GetCookState() const { return ingredient.GetCookState(); }
     void UseOn(Player& player, InteractableObject* target) override {
         if (target && target->ReceiveItem(player, *this)) return;
-        auto* tray = dynamic_cast<TrayPickup*>(target);
-        if (!tray) return;
+        auto* plate = dynamic_cast<PlatePickup*>(target);
+        if (!plate) return;
         if (GetType() == IngredientType::Ketchup || GetType() == IngredientType::Mustard) {
             // 소스통은 손에 유지하고 뿌려진 소스만 추가한다.
-            tray->AddSauce(GetType());
+            plate->AddSauce(GetType());
             return;
         }
-        tray->AddIngredient(GetSharedModel(), ingredient);
-        AttachToTray();
+        plate->AddIngredient(GetSharedModel(), ingredient);
+        AttachToPlate();
         player.heldObject = nullptr;
     }
     void UpdateHeld(const Player& player) override {
