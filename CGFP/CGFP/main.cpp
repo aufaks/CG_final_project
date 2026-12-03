@@ -76,7 +76,7 @@ int main() {
 
     SceneManager sceneManager;
     // 점검용 캡처 모드(CGFP_CAPTURE)는 타이틀 없이 바로 플레이 화면으로 들어간다 (PlayScene::UpdateCapture)
-    if (GetEnvironmentVariableA("CGFP_CAPTURE", nullptr, 0) > 0) sceneManager.ChangeScene(std::make_unique<PlayScene>());
+    if (GetEnvironmentVariableA("CGFP_CAPTURE", nullptr, 0) > 0) sceneManager.ChangeScene(std::make_unique<PlayScene>()); // 캡처 모드는 세이브 슬롯 없이 (저장하지 않는다)
     else sceneManager.ChangeScene(std::make_unique<TitleScene>());
 
     double lastTime = glfwGetTime();
