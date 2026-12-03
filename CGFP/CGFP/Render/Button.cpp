@@ -26,21 +26,18 @@ void Button::Update() {
     }
 }
 
+glm::vec4 Button::GetDrawRect() const {
+    if (!enabled || !hovered || pressed) return rect;
+    // 호버 중이면 가운데를 기준으로 살짝 키운다
+    const glm::vec2 grow = glm::vec2(rect.z, rect.w) * (kHoverScale - 1.0f);
+    return glm::vec4(rect.x - grow.x * 0.5f, rect.y - grow.y * 0.5f, rect.z + grow.x, rect.w + grow.y);
+}
+
 void Button::Draw(UI& ui) const {
-    glm::vec4 drawRect = rect;
     glm::vec4 color(1.0f);
-
-    if (!enabled) {
-        color = kDisabledColor;
-    } else if (pressed && hovered) {
-        color = kPressedColor;
-    } else if (hovered) {
-        // 가운데를 기준으로 살짝 키운다
-        const glm::vec2 grow = glm::vec2(rect.z, rect.w) * (kHoverScale - 1.0f);
-        drawRect = glm::vec4(rect.x - grow.x * 0.5f, rect.y - grow.y * 0.5f, rect.z + grow.x, rect.w + grow.y);
-    }
-
-    ui.DrawImage(imagePath, drawRect, baseColor * color);
+    if (!enabled) color = kDisabledColor;
+    else if (pressed && hovered) color = kPressedColor;
+    ui.DrawImage(imagePath, GetDrawRect(), baseColor * color);
 }
 
 void Button::SetEnabled(bool value) {

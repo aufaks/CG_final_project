@@ -70,6 +70,22 @@ void UI::DrawRect(const glm::vec4& rect, const glm::vec4& color) {
     DrawQuad(rect, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f), color, false);
 }
 
+void UI::DrawTexture(const Texture& texture, const glm::vec4& rect, const glm::vec4& color, float leftRatio) {
+    leftRatio = glm::clamp(leftRatio, 0.0f, 1.0f);
+    if (!texture.IsLoaded() || leftRatio <= 0.0f) return;
+    texture.Bind(0);
+    DrawQuad(glm::vec4(rect.x, rect.y, rect.z * leftRatio, rect.w), glm::vec4(0.0f, 0.0f, leftRatio, 1.0f), color, true);
+}
+
+void UI::DrawTextureRegion(const Texture& texture, const glm::vec4& rect, const glm::vec4& color, float u0, float u1) {
+    u0 = glm::clamp(u0, 0.0f, 1.0f);
+    u1 = glm::clamp(u1, 0.0f, 1.0f);
+    if (!texture.IsLoaded() || u1 <= u0) return;
+    texture.Bind(0);
+    DrawQuad(glm::vec4(rect.x + rect.z * u0, rect.y, rect.z * (u1 - u0), rect.w), glm::vec4(u0, 0.0f, u1 - u0, 1.0f),
+             color, true);
+}
+
 void UI::DrawImageCover(const std::string& path) {
     const glm::vec4 screen(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
     Texture* texture = ResourceManager::Get().GetTexture(path);

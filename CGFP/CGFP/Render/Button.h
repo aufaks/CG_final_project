@@ -22,6 +22,8 @@ public:
     void SetImage(const std::string& path) { imagePath = path; }
     void SetRect(const glm::vec4& value) { rect = value; }
     const glm::vec4& GetRect() const { return rect; }
+    // 지금 화면에 그려지는 사각형 (호버 중이면 가운데 기준으로 커진 크기). 버튼 위 글자도 이것에 맞춰 그린다
+    glm::vec4 GetDrawRect() const;
     void SetColor(const glm::vec4& value) { baseColor = value; } // 이미지에 곱해지는 색. 이미지가 없으면 이 색 사각형
     void SetEnabled(bool value);
     bool IsEnabled() const { return enabled; }
