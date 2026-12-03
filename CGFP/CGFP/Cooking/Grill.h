@@ -57,6 +57,13 @@ public:
             patty = nullptr;
         }
     }
+    void Discard() override {
+        if (patty) {
+            patty->Destroy();
+            patty = nullptr;
+        }
+        PickupObject::Discard();
+    }
     void Drop(Player& player) override {
         if (patty) {
             patty->DropFromSpatula(player, PattyMatrix());

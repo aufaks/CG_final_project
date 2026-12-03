@@ -4,6 +4,7 @@
 #include "Render/Model.h"
 #include <GL/glm/gtc/quaternion.hpp>
 #include <memory>
+#include <optional>
 
 // 집을 수 있는 물건의 모델, 배치와 피킹 범위를 함께 관리한다.
 class PickupObject : public InteractableObject {
@@ -52,6 +53,13 @@ protected:
     virtual glm::quat LandingRotation(const glm::quat&, const glm::quat& preferred) const { return preferred; }
 
 public:
+    void ReturnHereOnDiscard() { discardReturn = matrix; }
+
+    virtual void Discard() {
+        if (discardReturn) SetWorldMatrix(*discardReturn);
+        else Destroy();
+    }
+
     virtual void Drop(Player& player) {
         StartFalling(matrix, player.transform.position.y, player.GetCollisionWorld(),
                      player.camera.position, player.camera.GetFlatForward());
@@ -167,6 +175,7 @@ private:
     std::shared_ptr<Model> model;
     glm::mat4 matrix{1.0f};
     float dropScale = 1.0f;
+    std::optional<glm::mat4> discardReturn;
     glm::mat4 fallStart{1.0f};
     glm::quat fallRotation{1, 0, 0, 0};
     glm::quat restRotation{1, 0, 0, 0};

@@ -90,6 +90,11 @@ public:
         surface->SetPlaced(this);
         player.heldObject = nullptr;
     }
+    void Discard() override {
+        if (plate) plate->Discard();
+        if (cup) cup->Discard();
+        PickupObject::Discard();
+    }
     void UpdateHeld(const Player& player) override { UpdateHeldFlatItem(player); }
 private:
     PickupObject* cup = nullptr; // 상호작용 배열이 소유한다.

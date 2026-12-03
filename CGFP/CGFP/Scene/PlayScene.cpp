@@ -11,6 +11,7 @@
 #include "Object/Door.h"
 #include "Object/PickupObject.h"
 #include "Object/Ray.h"
+#include "Object/TrashBin.h"
 #include "Render/ResourceManager.h"
 #include "Scene/KrustyKrabLayout.h"
 #include "Scene/SceneManager.h"
@@ -27,6 +28,7 @@ using namespace KrustyKrabLayout;
 const char* kSpatulaPath = "obj/imported/spatula-spongebob/SpatulaSpongebob.obj";
 const char* kTrayPath = "obj/imported/fast-food-tray/FastFoodTray.obj";
 const char* kPlatePath = "obj/props/plate/plate.obj";
+const char* kTrashBinPath = "obj/props/trash-bin/trash-bin.obj";
 const char* kCupPath = "obj/props/coke/coke-cup.obj";
 const char* kIngredientModels[] = {
     "BottomBun.obj", "Patty.obj", "Lettuce.obj", "Cheese.obj", "Pickle.obj",
@@ -253,6 +255,7 @@ void PlayScene::LoadMap() {
     spatulaPickup = nullptr;
     if (spatula) {
         auto pickup = std::make_unique<SpatulaPickup>(std::move(spatula), spatulaMatrix);
+        pickup->ReturnHereOnDiscard();
         spatulaPickup = pickup.get();
         interactions.Add(std::move(pickup));
     }
@@ -267,8 +270,10 @@ void PlayScene::LoadMap() {
         glm::mat4 bottleMatrix = mapMatrix * glm::translate(glm::mat4(1.0f), kSaucePositions[i]) *
             glm::rotate(glm::mat4(1.0f), glm::radians(180.0f), glm::vec3(0, 1, 0)) *
             glm::scale(glm::mat4(1.0f), glm::vec3(kBottleScale));
-        interactions.Add(std::make_unique<IngredientPickup>(type, std::move(bottle), bottleMatrix,
-                                                            mapScale * kBottleScale));
+        auto pickup = std::make_unique<IngredientPickup>(type, std::move(bottle), bottleMatrix,
+            mapScale * kBottleScale);
+        pickup->ReturnHereOnDiscard();
+        interactions.Add(std::move(pickup));
     }
     // z=2601 벽에 있는 주방 출입문. 보이는 문짝은 맵에 포함되어 있다.
     // 이 충돌 박스는 출입문만 감싸고, 두 좌표는 양쪽의 안전한 도착 위치다.
@@ -286,6 +291,13 @@ void PlayScene::LoadMap() {
         Collider(MapToWorld(kOfficeDoor.min), MapToWorld(kOfficeDoor.max)),
         MapToWorld(kOfficeDoor.first), MapToWorld(kOfficeDoor.second),
         map->GetKitchenOfficeDoorMesh()));
+    auto binModel = std::make_unique<Model>();
+    if (binModel->LoadObj(kTrashBinPath)) {
+        auto bin = std::make_unique<TrashBin>(std::move(binModel), glm::translate(mapMatrix, kTrashBinPosition));
+        collisions.Add(bin->GetWorldCollider());
+        collisions.AddDropObstacle(bin->GetWorldCollider());
+        interactions.Add(std::move(bin));
+    }
     SetupIngredientBoxes();
     SetupTrayStack();
     SetupCupStack();
@@ -573,6 +585,8 @@ void PlayScene::Render() {
             shaders.SetFloat("uOpacity", 1.0f);
             box->Render(shaders);
             box->DrawPreview(shaders);
+        } else if (const auto* bin = dynamic_cast<TrashBin*>(object.get())) {
+            bin->GetModel().Draw(shaders, bin->GetMatrix(), camera.position);
         } else if (auto* stack = dynamic_cast<TrayStack*>(object.get())) {
             stack->Draw(shaders, camera.position);
         } else if (auto* pickup = dynamic_cast<PickupObject*>(object.get())) {
@@ -619,14 +633,17 @@ void PlayScene::Render() {
     const auto* focusedBox = dynamic_cast<IngredientBox*>(focusedObject);
     const auto* focusedPickup = dynamic_cast<PickupObject*>(focusedObject);
     const auto* focusedStack = dynamic_cast<TrayStack*>(focusedObject);
+    const auto* focusedBin = dynamic_cast<TrashBin*>(focusedObject);
     const Mesh* outlineMesh = focusedDoor ? focusedDoor->GetOutlineMesh() : (focusedBox ? focusedBox->mesh : nullptr);
-    const Model* outlineModel = focusedPickup ? &focusedPickup->GetModel() : (focusedStack ? &focusedStack->GetModel() : nullptr);
+    const Model* outlineModel = focusedPickup ? &focusedPickup->GetModel() :
+        (focusedStack ? &focusedStack->GetModel() : (focusedBin ? &focusedBin->GetModel() : nullptr));
     if (outlineMesh || outlineModel) {
         shaders.Use("outline");
         shaders.SetMat4("uProjection", projection);
         shaders.SetMat4("uView", view);
         const glm::mat4 outlinedMatrix = focusedPickup ? focusedPickup->GetMatrix() :
-            (focusedStack ? focusedStack->GetMatrix() : (focusedBox ? focusedBox->transform.GetMatrix() : mapMatrix));
+            (focusedStack ? focusedStack->GetMatrix() : (focusedBin ? focusedBin->GetMatrix() :
+                (focusedBox ? focusedBox->transform.GetMatrix() : mapMatrix)));
 
         const auto drawOutlineGeometry = [&](const glm::mat4& matrix) {
             shaders.SetMat4("uModel", matrix);

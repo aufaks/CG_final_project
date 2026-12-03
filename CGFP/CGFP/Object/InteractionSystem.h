@@ -72,8 +72,9 @@ public:
         }
         if (focused && !focused->CanPickUp() && InputManager::GetKeyDown(GLFW_KEY_E)) focused->OnInteract(player);
         if (InputManager::GetMouseButtonDown(GLFW_MOUSE_BUTTON_LEFT)) {
-            if (held) held->UseOn(player, focused);
-            else if (!player.heldObject && focused) {
+            if (held) {
+                if (!focused || !focused->ReceiveItem(player, *held)) held->UseOn(player, focused);
+            } else if (!player.heldObject && focused) {
                 focused->OnPrimaryInteract(player);
                 if (player.heldObject) focused = nullptr;
             }

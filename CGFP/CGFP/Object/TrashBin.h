@@ -1,0 +1,26 @@
+#pragma once
+#include "Object/PickupObject.h"
+
+class TrashBin : public InteractableObject {
+public:
+    TrashBin(std::unique_ptr<Model> model, const glm::mat4& matrix)
+        : model(std::move(model)), matrix(matrix),
+          bounds(Collider::FromLocalBounds(this->model->GetBoundsMin(), this->model->GetBoundsMax(), matrix)) {}
+
+    bool CanFocus(const Player& player) const override {
+        return dynamic_cast<const PickupObject*>(player.heldObject) != nullptr;
+    }
+    bool ReceiveItem(Player& player, PickupObject& item) override {
+        item.Discard();
+        player.heldObject = nullptr;
+        return true;
+    }
+    Collider GetWorldCollider() const override { return bounds; }
+    const Model& GetModel() const { return *model; }
+    const glm::mat4& GetMatrix() const { return matrix; }
+
+private:
+    std::unique_ptr<Model> model;
+    glm::mat4 matrix;
+    Collider bounds;
+};

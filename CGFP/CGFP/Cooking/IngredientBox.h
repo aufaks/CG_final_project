@@ -41,7 +41,6 @@ public:
     }
     std::optional<CookState> GetCookState() const { return ingredient.GetCookState(); }
     void UseOn(Player& player, InteractableObject* target) override {
-        if (target && target->ReceiveItem(player, *this)) return;
         auto* plate = dynamic_cast<PlatePickup*>(target);
         if (!plate) return;
         if (GetType() == IngredientType::Ketchup || GetType() == IngredientType::Mustard) {

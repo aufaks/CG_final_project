@@ -3,6 +3,7 @@
 #include "Cooking/CupStack.h"
 #include "Cooking/Plate.h"
 #include "Object/Door.h"
+#include "Object/TrashBin.h"
 #include "Scene/KrustyKrabLayout.h"
 
 #include <cassert>
@@ -59,6 +60,73 @@ private:
 };
 
 int main() {
+    // 쓰레기통으로 버리면 소모품은 제거되고 하나뿐인 도구는 제자리로 돌아간다.
+    {
+        Player player;
+        player.camera.position = glm::vec3(-1.0f, 0.0f, 0.0f);
+        player.camera.yaw = 0.0f;
+        InteractionSystem interactions;
+        interactions.Add(std::make_unique<TrashBin>(std::make_unique<Model>(), glm::mat4(1.0f)));
+        auto discard = [&](PickupObject& item) {
+            item.OnPrimaryInteract(player);
+            assert(player.heldObject == &item);
+            item.UpdateHeld(player);
+            leftClick = true;
+            interactions.Update(player, true, 1.5f);
+            leftClick = false;
+            assert(player.heldObject == nullptr);
+        };
+
+        auto tray = std::make_unique<TrayPickup>(std::make_unique<Model>());
+        auto plate = std::make_unique<PlatePickup>(std::make_unique<Model>());
+        auto cup = std::make_unique<CupPickup>(std::make_unique<Model>());
+        auto* trayPtr = tray.get();
+        auto* platePtr = plate.get();
+        auto* cupPtr = cup.get();
+        platePtr->OnPrimaryInteract(player);
+        platePtr->UseOn(player, trayPtr);
+        cupPtr->OnPrimaryInteract(player);
+        cupPtr->UseOn(player, trayPtr);
+        assert(trayPtr->GetPlate() == platePtr && trayPtr->GetCup() == cupPtr);
+
+        auto lettuce = std::make_unique<IngredientPickup>(IngredientType::Lettuce, std::make_unique<Model>());
+        auto* lettucePtr = lettuce.get();
+        std::weak_ptr<const Model> plateIngredient = lettucePtr->GetSharedModel();
+        lettucePtr->OnPrimaryInteract(player);
+        lettucePtr->UseOn(player, platePtr);
+        interactions.Add(std::move(lettuce));
+        interactions.Add(std::move(tray));
+        interactions.Add(std::move(plate));
+        interactions.Add(std::move(cup));
+        discard(*trayPtr);
+        assert(interactions.Objects().size() == 1 && plateIngredient.expired());
+
+        const glm::mat4 home = glm::translate(glm::mat4(1.0f), glm::vec3(3.0f, 2.0f, -4.0f));
+        auto spatula = std::make_unique<SpatulaPickup>(std::make_unique<Model>(), home);
+        auto sauce = std::make_unique<IngredientPickup>(IngredientType::Ketchup, std::make_unique<Model>(), home);
+        auto* spatulaPtr = spatula.get();
+        auto* saucePtr = sauce.get();
+        spatulaPtr->ReturnHereOnDiscard();
+        saucePtr->ReturnHereOnDiscard();
+        interactions.Add(std::move(spatula));
+        interactions.Add(std::move(sauce));
+
+        auto patty = std::make_unique<IngredientPickup>(IngredientType::Patty, std::make_unique<Model>());
+        auto* pattyPtr = patty.get();
+        pattyPtr->PlaceOnGrill(glm::vec3(0.0f));
+        spatulaPtr->UseOn(player, pattyPtr);
+        assert(spatulaPtr->GetPatty() == pattyPtr);
+        interactions.Add(std::move(patty));
+        discard(*spatulaPtr);
+        assert(spatulaPtr->GetPatty() == nullptr && interactions.Objects().size() == 3);
+        assert(spatulaPtr->GetMatrix() == home);
+
+        discard(*saucePtr);
+        assert(saucePtr->GetMatrix() == home && interactions.Contains(saucePtr));
+        discard(*saucePtr);
+        assert(saucePtr->GetMatrix() == home && interactions.Objects().size() == 3);
+    }
+
     {
         Player player;
         InteractionSystem interactions;
