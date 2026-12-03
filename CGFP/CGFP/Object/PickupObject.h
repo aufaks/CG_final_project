@@ -2,6 +2,7 @@
 #include "Object/InteractableObject.h"
 #include "Character/Player.h"
 #include "Render/Model.h"
+#include "Core/SoundManager.h"
 #include <GL/glm/gtc/quaternion.hpp>
 #include <memory>
 
@@ -133,6 +134,7 @@ public:
             restRotation = LandingRotation(fallRotation, restRotation);
             settling = true;
             falling = false;
+            SoundManager::PlaySFX("thud", 0.55f, 0.1f);
         } else if (fallWorld) {
             const glm::vec3 correction = fallWorld->ResolveDrop(bounds, fallAnchor, false);
             matrix[3] += glm::vec4(correction, 0.0f);

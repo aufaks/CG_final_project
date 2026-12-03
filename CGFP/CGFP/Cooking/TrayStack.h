@@ -83,6 +83,7 @@ public:
     void RemoveCup(const PickupObject* value) { if (cup == value) cup = nullptr; }
     void OnObjectRemoving(const InteractableObject* object) override { if (cup == object) cup = nullptr; }
     void AddIngredient(std::shared_ptr<const Model> model, const Ingredient& ingredient) {
+        SoundManager::PlaySFX("plop", 0.8f, 0.1f);
         AddLayer(std::move(model), ingredient);
     }
     bool AddSauce(IngredientType type) {
@@ -91,6 +92,7 @@ public:
             ? "obj/imported/burger-ingredients/KetchupPoured.obj"
             : "obj/imported/burger-ingredients/MustardPoured.obj";
         if (!sauce->LoadObj(path)) return false;
+        SoundManager::PlaySFX("squirt", 0.8f, 0.08f);
         AddLayer(std::move(sauce), Ingredient(type));
         return true;
     }
@@ -103,6 +105,7 @@ public:
         if (!surface || !surface->CanFocus(player)) return;
         SetWorldMatrix(surface->Placement(GetModel()));
         surface->SetPlaced(this);
+        SoundManager::PlaySFX("tray", 0.8f, 0.05f);
         player.heldObject = nullptr;
     }
     void UpdateHeld(const Player& player) override {

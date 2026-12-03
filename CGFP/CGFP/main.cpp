@@ -4,6 +4,7 @@
 
 #include "Core/GL.h"
 #include "Core/InputManager.h"
+#include "Core/SoundManager.h"
 #include "Render/ResourceManager.h"
 #include "Scene/SceneManager.h"
 #include "Scene/PlayScene.h"
@@ -56,6 +57,7 @@ int main() {
     glEnable(GL_DEPTH_TEST);
 
     InputManager::Init(window);
+    SoundManager::Init();
     if (!ResourceManager::Get().Shaders().Load("basic", "vertex.glsl", "fragment.glsl")) {
         std::cerr << "셰이더를 불러오지 못했습니다. 작업 디렉터리가 프로젝트 폴더(CGFP/CGFP)인지 확인하세요.\n";
     }
@@ -87,6 +89,7 @@ int main() {
 
         sceneManager.ApplyPendingChange();
         sceneManager.Update(deltaTime);
+        SoundManager::Update(deltaTime);
         sceneManager.Render();
 
         glfwSwapBuffers(window);
@@ -95,6 +98,7 @@ int main() {
 
     // GL 리소스는 컨텍스트가 살아 있을 때 정리한다
     sceneManager.Shutdown();
+    SoundManager::Shutdown();
     ResourceManager::Get().Clear();
     glfwDestroyWindow(window);
     glfwTerminate();

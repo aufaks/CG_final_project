@@ -18,6 +18,7 @@ public:
             if (patties[i] && patties[i]->IsOnGrill()) continue;
             patties[i] = &patty;
             patty.PlaceOnGrill(positions[i]);
+            SoundManager::PlaySFX("sizzle", 0.8f, 0.08f);
             return true;
         }
         return false;
@@ -48,6 +49,7 @@ public:
             if (selected && selected->GetType() == IngredientType::Patty && selected->IsOnGrill()) {
                 patty = selected;
                 patty->TakeFromGrill();
+                SoundManager::PlaySFX("flip", 0.8f, 0.08f);
             }
         } else if (auto* grill = dynamic_cast<Grill*>(target)) {
             if (grill->PlacePatty(*patty)) patty = nullptr;

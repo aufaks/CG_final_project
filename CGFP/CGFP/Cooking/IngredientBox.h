@@ -37,7 +37,11 @@ public:
     bool IsOnSpatula() const { return onSpatula; }
     void Update(float deltaTime) override {
         PickupObject::Update(deltaTime);
-        if (onGrill && ingredient.AdvanceCooking(deltaTime)) UpdatePattyColor();
+        if (onGrill && ingredient.AdvanceCooking(deltaTime)) {
+            UpdatePattyColor();
+            if (ingredient.GetCookState() == CookState::Cooked) SoundManager::PlaySFX("cooked", 0.7f);
+            else if (ingredient.GetCookState() == CookState::Burnt) SoundManager::PlaySFX("burnt", 0.7f);
+        }
     }
     std::optional<CookState> GetCookState() const { return ingredient.GetCookState(); }
     void UseOn(Player& player, InteractableObject* target) override {

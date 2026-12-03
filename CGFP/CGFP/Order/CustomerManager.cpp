@@ -1,6 +1,7 @@
 #include "Order/CustomerManager.h"
 
 #include "Character/Squidward.h"
+#include "Core/SoundManager.h"
 #include "Order/OrderManager.h"
 #include "Render/ResourceManager.h"
 
@@ -119,6 +120,7 @@ bool CustomerManager::UpdateLeaving(Customer& customer) {
         // 일어나서 나간다. 주문은 끝났으니 주문표를 지운다
         if (customer.state == CustomerState::Ordering)
             queue.erase(std::remove(queue.begin(), queue.end(), &customer), queue.end()); // 계산대 줄에서 빠진다
+        if (timedOut && !finishedEating) SoundManager::PlaySFX("angry", 0.8f, 0.08f); // 못 먹고 화나서 나간다
         customer.state = CustomerState::Leaving;
         customer.stateTime = 0.0f;
         if (customer.order) {
@@ -153,6 +155,7 @@ void CustomerManager::Spawn() {
     customer->transform.rotation.y = YawOf(-layout.queueDirection);
     customer->FaceYaw(customer->transform.rotation.y);
     customer->state = CustomerState::Entering;
+    SoundManager::PlaySFX("bell", 0.6f);
     queue.push_back(customer.get());
     customers.push_back(std::move(customer));
 }
@@ -235,6 +238,7 @@ int CustomerManager::StartEatingAll() {
             if (customer->order) customer->order->served = true; // 화면 위 주문표를 바로 숨긴다
             ++count;
         }
+    if (count > 0) SoundManager::PlaySFX("register", 0.8f);
     return count;
 }
 

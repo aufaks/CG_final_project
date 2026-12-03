@@ -2,6 +2,7 @@
 #include "Object/PickupObject.h"
 #include "Object/Ray.h"
 #include "Core/InputManager.h"
+#include "Core/SoundManager.h"
 #include <algorithm>
 #include <memory>
 #include <vector>
@@ -50,6 +51,7 @@ public:
         if (held && InputManager::GetKeyDown(GLFW_KEY_Q)) {
             held->UpdateHeld(player);
             held->Drop(player);
+            SoundManager::PlaySFX("drop", 0.6f, 0.06f);
             focused = nullptr;
             RemoveDestroyed(player);
             return;
@@ -59,7 +61,10 @@ public:
             if (held) held->UseOn(player, focused);
             else if (!player.heldObject && focused) {
                 focused->OnPrimaryInteract(player);
-                if (player.heldObject) focused = nullptr;
+                if (player.heldObject) {
+                    focused = nullptr;
+                    SoundManager::PlaySFX("pickup", 0.7f, 0.08f);
+                }
             }
         }
         held = dynamic_cast<PickupObject*>(player.heldObject);

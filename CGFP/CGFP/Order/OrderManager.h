@@ -1,6 +1,7 @@
 #pragma once
 #include "Core/GL.h"
 #include "Order/Order.h"
+#include "Core/SoundManager.h"
 
 #include <algorithm>
 #include <memory>
@@ -45,6 +46,7 @@ public:
     // 징징이가 주방 창구에 영수증을 넣으면 부른다 → 주문표가 화면에 뜬다
     void Submit(Order& order) {
         order.state = OrderState::Submitted;
+        SoundManager::PlaySFX("ticket", 0.7f);
         order.submittedTime = time;
     }
 

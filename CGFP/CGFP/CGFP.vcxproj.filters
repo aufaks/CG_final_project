@@ -45,6 +45,9 @@
     <ClCompile Include="Core\InputManager.cpp">
       <Filter>코어</Filter>
     </ClCompile>
+    <ClCompile Include="Core\SoundManager.cpp">
+      <Filter>코어</Filter>
+    </ClCompile>
     <ClCompile Include="Scene\SceneManager.cpp">
       <Filter>씬</Filter>
     </ClCompile>

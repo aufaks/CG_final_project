@@ -18,6 +18,7 @@ public:
         auto* selected = dynamic_cast<TrayPickup*>(target);
         if (!selected || !selected->SetCup(this)) return;
         tray = selected;
+        SoundManager::PlaySFX("cup", 0.8f, 0.05f);
         UpdateTrayPosition();
         player.heldObject = nullptr;
     }

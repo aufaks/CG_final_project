@@ -2,6 +2,7 @@
 #include "Scene/PlayScene.h"
 
 #include "Core/GL.h"
+#include "Core/SoundManager.h"
 #include "Core/InputManager.h"
 #include "Cooking/IngredientBox.h"
 #include "Cooking/Grill.h"
@@ -122,12 +123,16 @@ void PlayScene::Enter() {
     customersLoaded = customerManager.LoadModels();
     if (!customersLoaded) std::cerr << "[PlayScene] 손님 모델을 하나도 불러오지 못했습니다.\n";
     ui.Init();
+    SoundManager::PlayBGM("bgm_kitchen", 0.4f);
+    SoundManager::SetBGMDucked(false);
     char dir[512] = {};
     if (GetEnvironmentVariableA("CGFP_CAPTURE", dir, sizeof(dir)) > 0) captureDir = dir;
     InputManager::SetCursorCaptured(captureDir.empty()); // 캡처 모드에선 마우스가 카메라를 돌리지 않게
 }
 
 void PlayScene::Exit() {
+    SoundManager::StopAllLoops();
+    SoundManager::SetBGMDucked(false);
     InputManager::SetCursorCaptured(false);
     player.SetCollisionWorld(nullptr);
     collisions.Clear();
@@ -360,9 +365,14 @@ void PlayScene::Update(float deltaTime) {
         if (paused) {
             paused = false;
             InputManager::SetCursorCaptured(cursorCapturedBeforePause);
+            SoundManager::PlaySFX("pause_off");
+            SoundManager::SetBGMDucked(false);
         } else {
             cursorCapturedBeforePause = InputManager::IsCursorCaptured();
             paused = true;
+            SoundManager::PlaySFX("pause_on");
+            SoundManager::SetBGMDucked(true);
+            SoundManager::StopAllLoops(); // 멈춘 동안엔 불판 소리도 멈춘다
             pauseMenu.Reset();
             InputManager::SetCursorCaptured(false);
         }
@@ -372,9 +382,11 @@ void PlayScene::Update(float deltaTime) {
         int width = 0, height = 0;
         if (InputManager::GetWindow()) glfwGetFramebufferSize(InputManager::GetWindow(), &width, &height);
         const auto action = pauseMenu.Update(width, height);
+        if (action != PauseMenu::Action::None) SoundManager::PlaySFX("click");
         if (action == PauseMenu::Action::Resume) {
             paused = false;
             InputManager::SetCursorCaptured(cursorCapturedBeforePause);
+            SoundManager::SetBGMDucked(false);
         } else if (action == PauseMenu::Action::Title && sceneManager) {
             sceneManager->ChangeScene(std::make_unique<TitleScene>());
         } else if (action == PauseMenu::Action::Quit && sceneManager) {
@@ -400,9 +412,13 @@ void PlayScene::Update(float deltaTime) {
     player.Update(deltaTime);
     interactions.Update(player, map && InputManager::IsCursorCaptured(), kInteractionDistance);
     if (!interactions.Contains(spatulaPickup)) spatulaPickup = nullptr;
+    bool grilling = false;
     for (const auto& object : interactions.Objects()) {
         if (auto* pickup = dynamic_cast<PickupObject*>(object.get())) pickup->Update(deltaTime);
+        if (auto* ingredient = dynamic_cast<IngredientPickup*>(object.get()); ingredient && ingredient->IsOnGrill())
+            grilling = true;
     }
+    SoundManager::SetLoop("sizzle_loop", grilling, 0.45f); // 불판에 패티가 있는 동안 지글지글
     if (pendingIngredient) {
         DispenseIngredient(*pendingIngredient);
         pendingIngredient.reset();
@@ -439,6 +455,7 @@ void PlayScene::DispenseTray() {
         return;
     }
     auto tray = std::make_unique<TrayPickup>(std::move(model));
+    SoundManager::PlaySFX("tray", 0.8f, 0.05f);
     tray->OnInteract(player);
     tray->UpdateHeld(player);
     interactions.Add(std::move(tray));
@@ -462,6 +479,7 @@ void PlayScene::DispenseCup() {
         return;
     }
     auto cup = std::make_unique<CupPickup>(std::move(model));
+    SoundManager::PlaySFX("cup", 0.8f, 0.05f);
     cup->OnInteract(player);
     cup->UpdateHeld(player);
     interactions.Add(std::move(cup));
@@ -488,6 +506,7 @@ void PlayScene::DispenseIngredient(IngredientType type) {
         return;
     }
     auto ingredient = std::make_unique<IngredientPickup>(type, std::move(model));
+    SoundManager::PlaySFX("pickup", 0.7f, 0.08f);
     ingredient->OnInteract(player);
     ingredient->UpdateHeld(player);
     interactions.Add(std::move(ingredient));
