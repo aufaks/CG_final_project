@@ -99,6 +99,9 @@
     <ClCompile Include="Character\Squidward.cpp">
       <Filter>카메라·캐릭터</Filter>
     </ClCompile>
+    <ClCompile Include="Character\Krabs.cpp">
+      <Filter>카메라·캐릭터</Filter>
+    </ClCompile>
     <ClCompile Include="Character\Animator.cpp">
       <Filter>카메라·캐릭터</Filter>
     </ClCompile>
@@ -201,6 +204,9 @@
       <Filter>카메라·캐릭터</Filter>
     </ClInclude>
     <ClInclude Include="Character\Squidward.h">
+      <Filter>카메라·캐릭터</Filter>
+    </ClInclude>
+    <ClInclude Include="Character\Krabs.h">
       <Filter>카메라·캐릭터</Filter>
     </ClInclude>
     <ClInclude Include="Object\Collider.h">

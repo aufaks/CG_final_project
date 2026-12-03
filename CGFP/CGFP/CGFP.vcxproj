@@ -159,6 +159,7 @@
     <ClCompile Include="Character\Camera.cpp" />
     <ClCompile Include="Character\Player.cpp" />
     <ClCompile Include="Character\Squidward.cpp" />
+    <ClCompile Include="Character\Krabs.cpp" />
     <ClCompile Include="Character\Customer.cpp" />
     <ClCompile Include="Character\Animator.cpp" />
     <ClCompile Include="Render\SkinnedModel.cpp" />
@@ -195,6 +196,7 @@
     <ClInclude Include="ThirdParty\cgltf.h" />
     <ClInclude Include="Character\Player.h" />
     <ClInclude Include="Character\Squidward.h" />
+    <ClInclude Include="Character\Krabs.h" />
     <ClInclude Include="Object\Collider.h" />
     <ClInclude Include="Object\CollisionWorld.h" />
     <ClInclude Include="Object\Door.h" />
