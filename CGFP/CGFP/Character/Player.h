@@ -29,6 +29,8 @@ public:
     const CollisionWorld* GetCollisionWorld() const { return collisionWorld; }
 
     void Update(float deltaTime) override;
+    // 컷신용: 입력 없이 발 위치·방향을 정해 준다. 위치가 움직였으면 Walk, 아니면 Idle 클립을 튼다
+    void UpdateScripted(float deltaTime, const glm::vec3& feetPosition, float yawDegrees);
     void Render(ShaderManager& shaders) const override;        // OBJ 모델 ("map" 셰이더). glTF를 쓰면 아무것도 안 한다
     void RenderSkinned(ShaderManager& shaders) const;          // glTF 모델 ("skinned" 셰이더)
 
@@ -55,7 +57,7 @@ private:
     void UpdateLook();
     void UpdateMovement(float deltaTime);
     void SyncCamera();
-    void UpdateWalkAnimation(float deltaTime, bool moving);
+    void UpdateWalkAnimation(float deltaTime, bool moving, float speed); // speed: 걷기 클립 배속을 맞출 이동 속도
     glm::mat4 GetPartMatrix(int part) const; // OBJ 좌표계에서 부위의 관절 회전
 
     enum Part { Body, RightArm, LeftArm, RightLeg, LeftLeg, PartCount };

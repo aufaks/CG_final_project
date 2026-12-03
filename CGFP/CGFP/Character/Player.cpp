@@ -272,7 +272,18 @@ void Player::Update(float deltaTime) {
     UpdateLook();
     const glm::vec3 before = transform.position;
     UpdateMovement(deltaTime);
-    UpdateWalkAnimation(deltaTime, transform.position != before);
+    UpdateWalkAnimation(deltaTime, transform.position != before, moveSpeed);
+    SyncCamera();
+}
+
+void Player::UpdateScripted(float deltaTime, const glm::vec3& feetPosition, float yawDegrees) {
+    const float distance = glm::distance(feetPosition, transform.position);
+    const float speed = deltaTime > 0.0f ? distance / deltaTime : 0.0f;
+    const bool moving = distance > 1e-5f;
+    transform.position = feetPosition;
+    camera.yaw = yawDegrees;
+    camera.pitch = 0.0f;
+    UpdateWalkAnimation(deltaTime, moving, moving ? speed : moveSpeed);
     SyncCamera();
 }
 
@@ -295,7 +306,7 @@ void Player::UpdateMovement(float deltaTime) {
     }
 }
 
-void Player::UpdateWalkAnimation(float deltaTime, bool moving) {
+void Player::UpdateWalkAnimation(float deltaTime, bool moving, float speed) {
     // 상태 머신: 움직이면 Walk, 멈추면 Idle. 자세는 walkBlend로 두 상태 사이를 부드럽게 섞는다.
     const State next = moving ? State::Walk : State::Idle;
     if (next != state) {
@@ -318,7 +329,7 @@ void Player::UpdateWalkAnimation(float deltaTime, bool moving) {
             animator.speed = 1.0f;
         } else if (moving) {
             animator.Play(kWalkClip, true, kClipFade);
-            animator.speed = glm::clamp(moveSpeed / walkClipSpeed, kMinWalkClipRate, kMaxWalkClipRate);
+            animator.speed = glm::clamp(speed / walkClipSpeed, kMinWalkClipRate, kMaxWalkClipRate);
         } else {
             animator.Play(kIdleClip, true, kClipFade);
             animator.speed = 1.0f;
