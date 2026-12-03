@@ -119,6 +119,9 @@
     <ClInclude Include="Core\InputManager.h">
       <Filter>코어</Filter>
     </ClInclude>
+    <ClInclude Include="Core\Wallet.h">
+      <Filter>코어</Filter>
+    </ClInclude>
     <ClInclude Include="Core\SoundManager.h">
       <Filter>코어</Filter>
     </ClInclude>

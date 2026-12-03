@@ -171,6 +171,7 @@
   <ItemGroup>
     <ClInclude Include="Core\GL.h" />
     <ClInclude Include="Core\InputManager.h" />
+    <ClInclude Include="Core\Wallet.h" />
     <ClInclude Include="Core\SoundManager.h" />
     <ClInclude Include="Scene\CutsceneScene.h" />
     <ClInclude Include="Scene\EndingScene.h" />

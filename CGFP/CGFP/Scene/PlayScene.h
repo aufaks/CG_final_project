@@ -1,5 +1,6 @@
 #pragma once
 #include "Character/Player.h"
+#include "Core/Wallet.h"
 #include "Object/InteractableObject.h"
 #include "Object/InteractionSystem.h"
 #include "Cooking/Ingredient.h"
@@ -26,6 +27,9 @@ public:
     void Update(float deltaTime) override;
     void Render() override;
 
+    bool AddMoney(std::int64_t amount) { return wallet.Add(amount); }
+    std::int64_t GetMoney() const { return wallet.GetBalance(); }
+
 private:
     void LoadMap();
     void SetupCustomers();
@@ -42,6 +46,7 @@ private:
     void DispenseIngredient(IngredientType type);
     glm::vec3 MapToWorld(const glm::vec3& objPosition) const; // 맵 OBJ 좌표 → 월드 좌표
     void DrawOrderTickets(int width, int height);
+    void DrawMoney(int width, int height);
     void DrawCrosshair(int width, int height);
     // 점검용 캡처 모드: 환경 변수 CGFP_CAPTURE=<폴더>로 실행하면 플레이어를 앞·뒤에서 정해 둔 자세로 찍어
     // <폴더>/player_*.ppm으로 저장하고 종료한다 (팔 자세 같은 걸 실제 렌더링으로 확인할 때)
@@ -61,6 +66,7 @@ private:
     Player player;
     Squidward squidward;
     OrderManager orderManager;
+    Wallet wallet;
     CustomerManager customerManager;
     UI ui;
     PauseMenu pauseMenu;

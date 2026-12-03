@@ -113,6 +113,7 @@ const glm::vec3 kLightDirection(-0.5f, -1.0f, -0.6f);
 } // namespace
 
 void PlayScene::Enter() {
+    wallet = {};
     player.camera.fovDegrees = 55.0f;
     player.camera.farPlane = 250.0f;
     if (!player.LoadSkinnedModel(kPlayerGltfPath, kPlayerHeight) &&
@@ -698,6 +699,7 @@ void PlayScene::Render() {
     }
 
     DrawOrderTickets(width, height);
+    DrawMoney(width, height);
     if (player.IsFirstPerson()) DrawCrosshair(width, height);
     if (paused) pauseMenu.Draw(ui, width, height);
     if (captureSaveThisFrame) SaveCapture(width, height);
@@ -784,6 +786,39 @@ void PlayScene::DrawCrosshair(int width, int height) {
                           innerLength, innerThickness), glm::vec4(1.0f));
     ui.DrawRect(glm::vec4(centerX - innerThickness * 0.5f, centerY - innerLength * 0.5f,
                           innerThickness, innerLength), glm::vec4(1.0f));
+    ui.End();
+}
+
+void PlayScene::DrawMoney(int width, int height) {
+    const float scale = std::min(width / 1280.0f, height / kUIReferenceHeight);
+    constexpr float glyphWidth = 21.0f;
+    constexpr float glyphHeight = 28.0f;
+    constexpr float atlasCell = 1.0f / 12.0f;
+    std::string amount = std::to_string(GetMoney());
+    for (int i = static_cast<int>(amount.size()) - 3; i > 0; i -= 3)
+        amount.insert(static_cast<size_t>(i), 1, ',');
+    amount.insert(amount.begin(), '$');
+
+    const float panelWidth = (78.0f + glyphWidth * static_cast<float>(amount.size())) * scale;
+    const glm::vec4 rect(width - 24.0f * scale - panelWidth, 16.0f * scale, panelWidth, 48.0f * scale);
+    const glm::vec4 ink(0.12f, 0.25f, 0.16f, 1.0f);
+
+    ui.Begin(width, height);
+    ui.DrawImage(kTicketCardPath, rect + glm::vec4(4.0f, 4.0f, 0.0f, 0.0f) * scale, kTicketShadowColor);
+    ui.DrawImage(kTicketCardPath, rect, glm::vec4(1.0f, 0.98f, 0.85f, 1.0f));
+    ui.DrawImage("obj/imported/krusty-krab-interior/Dollar2_diff.png",
+        glm::vec4(rect.x + 12.0f * scale, rect.y + 12.0f * scale, 48.0f * scale, 24.0f * scale));
+    ui.DrawRect(glm::vec4(rect.x + 67.0f * scale, rect.y + 11.0f * scale, 2.0f * scale, 26.0f * scale),
+        glm::vec4(0.57f, 0.68f, 0.51f, 1.0f));
+
+    float x = rect.x + 73.0f * scale;
+    for (char glyph : amount) {
+        const int cell = glyph == '$' ? 11 : (glyph == ',' ? 10 : glyph - '0');
+        ui.DrawImageRegion("ui/money_digits.png",
+            glm::vec4(x, rect.y + 10.0f * scale, glyphWidth * scale, glyphHeight * scale),
+            glm::vec4(cell * atlasCell, 0.0f, atlasCell, 1.0f), ink);
+        x += glyphWidth * scale;
+    }
     ui.End();
 }
 
