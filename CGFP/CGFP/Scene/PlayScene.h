@@ -4,6 +4,11 @@
 #include "Object/InteractionSystem.h"
 #include "Cooking/Ingredient.h"
 #include "Character/Squidward.h"
+#include "Character/Krabs.h"
+#include "Core/SaveManager.h"
+#include "Core/Spline.h"
+#include "Event/Cutscene.h"
+#include "Render/Texture.h"
 #include "Order/CustomerManager.h"
 #include "Order/OrderManager.h"
 #include "Render/Model.h"
@@ -21,6 +26,8 @@ class PickupObject;
 
 class PlayScene : public Scene {
 public:
+    // saveSlot: 세이브 슬롯 번호(1~3). 0이면 저장하지 않는다 (캡처 모드)
+    explicit PlayScene(int slot = 0) : saveSlot(slot) {}
     void Enter() override;
     void Exit() override;
     void Update(float deltaTime) override;
@@ -45,6 +52,33 @@ private:
     // <폴더>/player_*.ppm으로 저장하고 종료한다 (팔 자세 같은 걸 실제 렌더링으로 확인할 때)
     void UpdateCapture(float deltaTime);
     void SaveCapture(int width, int height);
+    // 오프닝 컷신: 그릴에서 일하는 스폰지밥 → 오른쪽 사장실 문에서 집게사장이 나와 할당량을 못 채우면 해고라고 호통
+    // → 1인칭으로 이어진다 (기획서 "오프닝 컷신"). 새 게임(세이브의 intro_seen이 false)일 때만 튼다
+    void SetupIntro();
+    void UpdateIntro(float deltaTime);
+    void UpdateIntroActors(float step);
+    void EndIntro();
+    void DrawIntroOverlay(int width, int height);
+    void DrawStartBanner(int width, int height);
+    Cutscene intro;
+    Camera introCamera;
+    bool introActive = false;
+    Spline::Path krabsPath;        // 사장실 안 → 문 → 스폰지밥 옆 (돌아갈 땐 거꾸로)
+    float introActorYaw = -90.0f;  // 스폰지밥이 보는 방향 (Player 규칙)
+    bool krabsDoorPlayed = false, krabsLeftPlayed = false;
+    glm::vec3 introSpawn{ 0.0f };
+    const Cutscene::Line* introShownLine = nullptr; // 지금 글자 텍스처로 만들어 둔 대사
+    Texture introSpeakerText, introLineText, introHintText, introNextText, startBannerText;
+    std::vector<float> introLineEdges; // 대사 글자마다 오른쪽 끝 (텍스처 u). 한 글자씩 보여 줄 때 쓴다
+    float startBannerTime = -1.0f; // 컷신이 끝난 뒤 "영업 시작!"을 띄운 시간 (음수면 안 띄움)
+    // 컷신 점검용 캡처: CGFP_CAPTURE=<폴더>와 CGFP_CAPTURE_CUTSCENE=1을 같이 주면 컷신을 고정 30fps로 돌리며
+    // 정해 둔 시각마다 <폴더>/cutscene_NN.ppm으로 저장하고 종료한다
+    bool cutsceneCapture = false;
+    size_t cutsceneCaptureIndex = 0;
+    float cutsceneCaptureClock = 0.0f;
+    float cutsceneHoldClock = 0.0f; // 대사 끝에서 기다린 시간 (캡처 모드에서 자동으로 넘길 때)
+    int cutsceneHoldIndex = 0;
+    std::string captureName;
     std::string captureDir;
     size_t captureShot = 0;
     float captureTimer = 0.0f;
@@ -58,6 +92,10 @@ private:
     CollisionWorld collisions;
     Player player;
     Squidward squidward;
+    Krabs krabs;
+    bool krabsLoaded = false;
+    int saveSlot = 0;
+    SaveData saveData;
     OrderManager orderManager;
     CustomerManager customerManager;
     UI ui;

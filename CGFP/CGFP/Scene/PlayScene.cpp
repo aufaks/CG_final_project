@@ -12,11 +12,13 @@
 #include "Object/PickupObject.h"
 #include "Object/Ray.h"
 #include "Render/ResourceManager.h"
+#include "Render/TextTexture.h"
 #include "Scene/KrustyKrabLayout.h"
 #include "Scene/SceneManager.h"
 #include "Scene/TitleScene.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
 #include <cmath>
 #include <iostream>
@@ -44,6 +46,8 @@ constexpr float kPlayerHeight = 1.0f;
 constexpr float kInteractionDistance = 1.5f;
 const char* kSquidwardGltfPath = "obj/mixamo/anim/Squidward.gltf";
 constexpr float kSquidwardHeight = 1.6f;
+const char* kKrabsGltfPath = "obj/mixamo/anim/Krabs.gltf"; // Blender에서 만든 집게사장 (Idle·Walk·Scold). 없으면 컷신에 안 나온다
+constexpr float kKrabsHeight = 1.6f; // 눈자루 끝까지. 몸통은 스폰지밥보다 조금 작다
 
 // 주문표 UI (1280x720 기준 픽셀, 화면 높이 비율로 늘린다): 화면 위쪽에 하얀 종이가 왼쪽부터 쌓인다
 constexpr float kUIReferenceHeight = 720.0f;
@@ -120,6 +124,10 @@ void PlayScene::Enter() {
     if (!squidwardLoaded) std::cerr << "[PlayScene] 징징이 모델을 불러오지 못했습니다.\n";
     // 징징이가 영수증을 주방 창구에 넣으면 주문표가 화면에 뜬다
     squidward.onReceiptSubmitted = [this](Order& order) { orderManager.Submit(order); };
+    krabsLoaded = krabs.LoadModel(kKrabsGltfPath, kKrabsHeight);
+    if (!krabsLoaded) std::cerr << "[PlayScene] 집게사장 모델(" << kKrabsGltfPath << ")이 없어 컷신에서 빠집니다.\n";
+    krabs.visible = false; // 컷신에서만 나온다
+    if (saveSlot > 0 && !SaveManager::Load(saveSlot, saveData)) saveData = SaveData{};
     customersLoaded = customerManager.LoadModels();
     if (!customersLoaded) std::cerr << "[PlayScene] 손님 모델을 하나도 불러오지 못했습니다.\n";
     ui.Init();
@@ -127,10 +135,12 @@ void PlayScene::Enter() {
     SoundManager::SetBGMDucked(false);
     char dir[512] = {};
     if (GetEnvironmentVariableA("CGFP_CAPTURE", dir, sizeof(dir)) > 0) captureDir = dir;
+    cutsceneCapture = !captureDir.empty() && GetEnvironmentVariableA("CGFP_CAPTURE_CUTSCENE", nullptr, 0) > 0;
     InputManager::SetCursorCaptured(captureDir.empty()); // 캡처 모드에선 마우스가 카메라를 돌리지 않게
 }
 
 void PlayScene::Exit() {
+    if (saveSlot > 0) SaveManager::Save(saveSlot, saveData); // 타이틀로 가거나 게임을 끌 때 저장한다
     SoundManager::StopAllLoops();
     SoundManager::SetBGMDucked(false);
     InputManager::SetCursorCaptured(false);
@@ -145,6 +155,12 @@ void PlayScene::Exit() {
     customerManager.customers.clear(); // 손님 메시(GL 버퍼)는 컨텍스트가 살아 있을 때 지운다
     squidward.Unload();
     squidwardLoaded = false;
+    krabs.Unload();
+    krabsLoaded = false;
+    intro.Clear();
+    introActive = false;
+    introShownLine = nullptr;
+    startBannerTime = -1.0f;
     ui.Release();
     map.reset();
 }
@@ -303,6 +319,8 @@ void PlayScene::LoadMap() {
         Collider(MapToWorld(kWorktopMin), MapToWorld(kWorktopMax)), MapToWorld(kWorktopCenter)));
     squidward.Place(MapToWorld(kSquidwardFeetInObj), kSquidwardYaw);
     if (customersLoaded) SetupCustomers();
+    // 새 게임이면 오프닝 컷신부터. 이어 하기와 플레이어 자세 캡처 모드에선 건너뛴다
+    if ((captureDir.empty() && !saveData.introSeen) || cutsceneCapture) SetupIntro();
 
     std::cout << "[PlayScene] 맵 로드 " << (glfwGetTime() - start) << "초" << std::endl;
 }
@@ -361,6 +379,11 @@ void PlayScene::SetupCollisions() {
 }
 
 void PlayScene::Update(float deltaTime) {
+    if (cutsceneCapture) deltaTime = 1.0f / 30.0f; // 캡처는 컴퓨터 속도와 상관없이 같은 장면이 찍히게
+    if (introActive) {
+        UpdateIntro(deltaTime);
+        return;
+    }
     if (InputManager::GetKeyDown(GLFW_KEY_ESCAPE)) {
         if (paused) {
             paused = false;
@@ -403,6 +426,8 @@ void PlayScene::Update(float deltaTime) {
         LoadMap();
     }
 
+    if (introActive) return; // 맵을 읽으면서 컷신이 시작됐다
+    if (startBannerTime >= 0.0f) startBannerTime += deltaTime;
     if (!captureDir.empty()) UpdateCapture(deltaTime);
     if (InputManager::GetKeyDown(GLFW_KEY_P)) {
         InputManager::SetCursorCaptured(!InputManager::IsCursorCaptured());
@@ -529,7 +554,7 @@ void PlayScene::Render() {
     glfwGetFramebufferSize(glfwGetCurrentContext(), &width, &height);
     if (width <= 0 || height <= 0) return;
 
-    const Camera& camera = player.camera;
+    const Camera& camera = introActive ? introCamera : player.camera;
     ShaderManager& shaders = ResourceManager::Get().Shaders();
     const glm::mat4 projection = camera.GetProjectionMatrix(static_cast<float>(width) / static_cast<float>(height));
     const glm::mat4 view = camera.GetViewMatrix();
@@ -547,6 +572,7 @@ void PlayScene::Render() {
     customerManager.Render(shaders);
     player.RenderSkinned(shaders);
     if (squidwardLoaded) squidward.Render(shaders);
+    if (krabsLoaded) krabs.Render(shaders);
 
     useShader("map");
     player.Render(shaders); // glTF 모델을 쓰면 아무것도 안 그린다
@@ -659,8 +685,13 @@ void PlayScene::Render() {
         }
     }
 
-    DrawOrderTickets(width, height);
-    if (player.IsFirstPerson()) DrawCrosshair(width, height);
+    if (introActive) {
+        DrawIntroOverlay(width, height);
+    } else {
+        DrawOrderTickets(width, height);
+        if (player.IsFirstPerson()) DrawCrosshair(width, height);
+        DrawStartBanner(width, height);
+    }
     if (paused) pauseMenu.Draw(ui, width, height);
     if (captureSaveThisFrame) SaveCapture(width, height);
 }
@@ -692,6 +723,14 @@ const CaptureShot kCaptureShots[] = {
 void PlayScene::UpdateCapture(float deltaTime) {
     if (!map) return; // 맵을 다 읽은 뒤 시작
     captureSaveThisFrame = false;
+    if (cutsceneCapture) { // 컷신이 끝난 뒤 게임 화면(영업 시작 글자)까지 찍고 끝낸다
+        cutsceneCaptureClock += deltaTime;
+        if (cutsceneCaptureClock >= 0.6f) {
+            captureName = "cutscene_end";
+            captureSaveThisFrame = true;
+        }
+        return;
+    }
     if (captureShot == 0 && captureTimer == 0.0f && player.debugClip.empty())
         player.Spawn(MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f)), kSpawnYaw); // 홀 가운데, 입구 쪽을 본다 (앞뒤가 트여 있다)
     if (captureShot >= std::size(kCaptureShots)) {
@@ -707,7 +746,10 @@ void PlayScene::UpdateCapture(float deltaTime) {
         captureTimer = 0.0f;
     }
     captureTimer += deltaTime;
-    if (captureTimer >= shot.seconds) captureSaveThisFrame = true; // 이번 프레임 Render 끝에 저장
+    if (captureTimer >= shot.seconds) { // 이번 프레임 Render 끝에 저장
+        captureSaveThisFrame = true;
+        captureName = std::string("player_") + shot.name;
+    }
 }
 
 void PlayScene::SaveCapture(int width, int height) {
@@ -715,13 +757,17 @@ void PlayScene::SaveCapture(int width, int height) {
     std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 3);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
-    const std::string path = captureDir + "/player_" + kCaptureShots[captureShot].name + ".ppm";
+    const std::string path = captureDir + "/" + captureName + ".ppm";
     std::ofstream file(path, std::ios::binary);
     if (file) {
         file << "P6 " << width << " " << height << " 255" << '\n'; // PPM 헤더 (공백으로 구분)
         for (int y = height - 1; y >= 0; --y) // OpenGL은 아래 줄부터 읽는다
             file.write(reinterpret_cast<const char*>(pixels.data() + static_cast<size_t>(y) * width * 3), static_cast<std::streamsize>(width) * 3);
         std::cout << "[PlayScene] 캡처 저장: " << path << std::endl;
+    }
+    if (cutsceneCapture) {
+        if (!introActive && sceneManager) sceneManager->RequestQuit(); // 컷신 뒤 화면까지 찍었다
+        return;
     }
     ++captureShot;
     player.debugClip.clear(); // 다음 장면에서 클립을 처음부터 다시 튼다
@@ -774,6 +820,385 @@ void PlayScene::DrawOrderTickets(int width, int height) {
             ui.DrawImage(kTicketBurgerPath, glm::vec4(center.x - w * 0.5f, center.y - h * 0.5f, w, h));
         }
         ++index;
+    }
+    ui.End();
+}
+
+// ---------------------------------------------------------------------------
+// 오프닝 컷신
+// 카메라는 샷마다 시간이 붙은 제어점을 지나는 Catmull-Rom 스플라인(Core/Spline.h)으로 움직이고,
+// 집게사장은 경유점을 지나는 Catmull-Rom 길을 일정한 속도로 걷는다 (걷기·호통·서 있기 클립은 glTF 그대로).
+namespace {
+constexpr float kIntroDuration = 18.4f; // 아래 시각들은 모두 기본 빠르기 기준. 실제로는 kIntroPace배 길다
+constexpr float kIntroPace = 1.6f;      // 컷신 전체 빠르기 (대사를 읽을 시간이 넉넉하도록 늘린다)
+constexpr float kKrabsEnterTime = 3.6f;   // 사장실 문이 열리고 집게사장이 걸어 나오는 시각 (첫 대사를 넘긴 뒤)
+constexpr float kKrabsScoldEnd = 13.8f;   // 호통 클립을 그만 트는 시각
+constexpr float kKrabsLeaveTime = 13.9f;  // 돌아서 사장실로 걸어가기 시작하는 시각 (다음 대사 끝 전에 문으로 사라진다)
+constexpr float kKrabsWalkSpeed = 0.8f;   // 월드 단위/초 (Walk 클립 보폭에 맞춘 속도)
+constexpr float kKrabsWalkInYaw = -90.0f; // 사장실에서 나올 때 보는 방향 (-X, Object 규칙)
+const glm::vec2 kKrabsStopInObj(-2570.2f, 2609.0f); // 스폰지밥 오른쪽에 서는 자리 (OBJ x, z)
+constexpr float kSpongeTurnTime = 5.2f;      // 스폰지밥이 집게사장 쪽으로 돌아보는 시각
+constexpr float kSpongeTurnBackTime = 15.0f; // 다시 그릴 쪽으로 돌아서는 시각
+constexpr float kIntroFadeIn = 0.8f;       // 처음 검은 화면에서 밝아지는 시간
+constexpr float kLetterboxRatio = 0.10f;   // 위아래 검은 띠 높이 (화면 높이 비율)
+constexpr float kLetterboxOut = 0.7f;      // 끝나기 전 띠가 빠지는 시간
+constexpr float kTextSupersample = 2.0f;   // 글자 텍스처를 720p 기준의 몇 배로 그려 둘까 (큰 화면에서도 또렷하게)
+constexpr float kStartBannerSeconds = 2.4f;
+const char* kStartBannerPath = "ui/start_banner.png"; // tools/make_slot_ui.py가 만든다
+const glm::vec3 kSpongeBobColor(1.0f, 0.90f, 0.30f);
+const glm::vec3 kKrabsColor(1.0f, 0.45f, 0.35f);
+const char* kDialogBoxPath = "ui/dialog_box.png";   // tools/make_slot_ui.py가 만든다
+const char* kDialogNamePath = "ui/dialog_name.png";
+const glm::vec3 kDialogOutline(0.29f, 0.13f, 0.04f); // 일시정지 메뉴 글자와 같은 진한 갈색
+
+float YawFromDirection(const glm::vec3& d) { return glm::degrees(std::atan2(d.z, d.x)); }
+
+// current를 target 쪽으로 (360° 넘어가는 쪽 포함해서 가까운 방향으로) 부드럽게 돌린다
+float TurnToward(float current, float target, float rate) {
+    const float diff = std::fmod(target - current + 540.0f, 360.0f) - 180.0f;
+    return current + diff * std::min(1.0f, rate);
+}
+} // namespace
+
+void PlayScene::SetupIntro() {
+    intro.Clear();
+    introSpawn = MapToWorld(kSpawnFeetInObj);
+    const auto obj = [this](float x, float y, float z) { return MapToWorld(glm::vec3(x, y, z)); };
+    const auto floor = [this](float x, float z) { return MapToWorld(glm::vec3(x, kFloorY, z)); };
+
+    // 집게사장이 걷는 길: 사장실 안 → 주방 오른쪽 벽의 사장실 문 → 스폰지밥 오른쪽 (튀김기 뒤)
+    krabsPath.Build({ floor(-2552.0f, 2607.0f), floor(-2557.5f, 2607.0f), floor(-2563.0f, 2608.0f),
+                      floor(kKrabsStopInObj.x, kKrabsStopInObj.y) });
+    krabsDoorPlayed = false;
+    krabsLeftPlayed = false;
+    krabs.visible = false;
+    if (krabsLoaded) {
+        krabs.Place(krabsPath.PointAt(0.0f), kKrabsWalkInYaw);
+        krabs.Play("Idle");
+    }
+
+    // 마지막 샷이 끝나는 자리 = 게임이 시작될 때의 1인칭 카메라
+    player.SetView(Player::View::FirstPerson);
+    player.Spawn(introSpawn, kSpawnYaw);
+    const glm::vec3 eyeCamera = player.camera.position;
+    const glm::vec3 forward = player.camera.GetFlatForward(); // 그릴 쪽
+    const glm::vec3 right = player.camera.GetRight();         // 사장실 쪽
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    introActorYaw = kSpawnYaw; // 처음엔 그릴을 보고 일한다
+    player.UpdateScripted(0.0f, introSpawn, introActorYaw);
+
+    // 샷 1 (0 ~ 4.6초): 그릴 너머에서 일하는 스폰지밥을 비추며 옆으로 흐른다
+    Cutscene::Shot grill;
+    grill.fovDegrees = 50.0f;
+    grill.position = { { 0.0f, obj(-2571.5f, -118.2f, 2602.4f) }, { 2.3f, obj(-2575.0f, -118.0f, 2602.5f) },
+                       { 4.6f, obj(-2578.5f, -118.2f, 2602.7f) } };
+    grill.target = { { 0.0f, obj(-2576.7f, -121.3f, 2609.0f) }, { 4.6f, obj(-2576.7f, -121.2f, 2609.0f) } };
+    intro.AddShot(grill);
+
+    // 샷 2 (4.6 ~ 8.2초): 스폰지밥 왼쪽 어깨 뒤에서, 사장실 문으로 나와 다가오는 집게사장을 본다
+    Cutscene::Shot door;
+    door.fovDegrees = 45.0f;
+    door.position = { { 4.6f, obj(-2581.0f, -117.6f, 2614.5f) }, { 8.2f, obj(-2579.5f, -117.9f, 2614.0f) } };
+    door.target = { { 4.6f, obj(-2558.0f, -119.5f, 2607.0f) }, { 6.4f, obj(-2565.0f, -119.5f, 2608.5f) },
+                    { 8.2f, obj(-2570.0f, -119.8f, 2609.0f) } };
+    intro.AddShot(door);
+
+    // 샷 3 (8.2 ~ 14.0초): 스폰지밥 뒤 옆에서 호통치는 집게사장을 천천히 당겨 잡는다
+    Cutscene::Shot scold;
+    scold.fovDegrees = 50.0f;
+    scold.position = { { 8.2f, obj(-2580.5f, -118.6f, 2616.0f) }, { 14.0f, obj(-2579.0f, -118.9f, 2614.8f) } };
+    scold.target = { { 8.2f, obj(kKrabsStopInObj.x, -120.2f, kKrabsStopInObj.y) },
+                     { 14.0f, obj(kKrabsStopInObj.x, -120.0f, kKrabsStopInObj.y) } };
+    intro.AddShot(scold);
+
+    // 샷 4 (14.0 ~ 18.2초): 놀란 스폰지밥 얼굴(사장실 쪽 앞)에서 정면으로 돌고,
+    // 얼굴 앞에서 왼쪽으로 고개를 돌리듯 시선을 돌려 1인칭 시점에 그대로 들어간다
+    const glm::vec3 center = introSpawn + up * 0.65f; // 스폰지밥 얼굴 높이
+    const auto orbit = [&](float degrees, float radius, float height) {
+        const float a = glm::radians(degrees);
+        return center + (right * std::sin(a) + forward * std::cos(a)) * radius + up * height;
+    };
+    const glm::vec3 nearFace = eyeCamera + forward * 0.45f + up * 0.08f;
+    Cutscene::Shot face;
+    face.fovDegrees = player.camera.fovDegrees; // 게임 화면과 같아야 끝날 때 튀지 않는다
+    // "해, 해고요?!" 대사가 끝나 Enter를 기다리는 동안(16.1초 무렵)엔 스폰지밥 얼굴을 정면에서 보고 있게 한다
+    face.position = { { 14.0f, orbit(65.0f, 0.95f, 0.15f) }, { 15.4f, orbit(15.0f, 0.85f, 0.08f) },
+                      { 16.15f, orbit(5.0f, 0.8f, 0.08f) }, { 16.9f, nearFace }, { 18.2f, eyeCamera } };
+    face.target = { { 14.0f, center }, { 15.4f, center }, { 16.15f, center },
+                    { 16.9f, nearFace - right * 2.0f + forward * 0.6f }, { 18.2f, eyeCamera + forward * 3.0f } };
+    intro.AddShot(face);
+
+    // 게임의 전제: 판매가 저조해서 집게사장이 하루 할당량을 정한다. 못 채우면 해고 (퇴근 때 검사)
+    intro.AddLine({ 0.8f, 3.4f, "스폰지밥", "징징이, 오늘도 패티 굽기 딱 좋은 날이야!", kSpongeBobColor });
+    intro.AddLine({ 4.4f, 6.6f, "집게사장", "스폰지바아압!", kKrabsColor });
+    intro.AddLine({ 6.8f, 9.9f, "집게사장", "요즘 판매가 영 저조하다! 이러다간 가게 문 닫게 생겼어!", kKrabsColor });
+    intro.AddLine({ 10.1f, 13.8f, "집게사장", "오늘부터 하루 할당량을 정하겠다. 못 채우면… 넌 해고야!", kKrabsColor });
+    intro.AddLine({ 14.0f, 16.2f, "스폰지밥", "해고요?! 아, 아니에요! 할당량, 이 스폰지밥이 꽉꽉 채울게요!", kSpongeBobColor });
+    intro.AddLine({ 16.4f, kIntroDuration, "스폰지밥", "준비됐어요! 준비됐어요! 준비됐어요!", kSpongeBobColor });
+    intro.SetDuration(kIntroDuration);
+    intro.ScaleTime(kIntroPace);
+    // 대사마다 Enter를 기다린다. 걷는 도중에 멈추면 제자리걸음이 되므로, 집게사장이 걷는 동안엔 대사가 끝나지 않게 시각을 맞춰 뒀다
+    intro.waitForInput = true;
+    intro.Start();
+
+    introCamera = player.camera;
+    introCamera.nearPlane = 0.05f;
+    intro.ApplyCamera(introCamera);
+    introShownLine = nullptr;
+    const int hintPixels = static_cast<int>(16.0f * kTextSupersample);
+    TextTexture::Create(introHintText, "Enter  다음      Esc  건너뛰기", hintPixels);
+    TextTexture::Create(introNextText, "▼", hintPixels, true);
+    TextTexture::Create(startBannerText, "영업 시작!", static_cast<int>(54.0f * kTextSupersample), true);
+    startBannerTime = -1.0f;
+    SoundManager::SetLoop("sizzle_loop", true, 0.3f); // 패티 굽는 소리
+    introActive = true;
+}
+
+void PlayScene::UpdateIntro(float deltaTime) {
+    if (InputManager::GetKeyDown(GLFW_KEY_ESCAPE)) intro.Skip();
+    else if (InputManager::GetKeyDown(GLFW_KEY_ENTER) || InputManager::GetKeyDown(GLFW_KEY_KP_ENTER)) intro.Advance();
+
+    const float step = intro.Update(deltaTime);
+    // Enter를 기다리는 동안에도 캐릭터 동작(숨쉬기·호통)은 실제 시간으로 계속 재생한다 (위치는 컷신 시간을 따른다)
+    const float animationStep = intro.IsHolding() ? deltaTime : step;
+    UpdateIntroActors(animationStep);
+    if (squidwardLoaded) squidward.Update(animationStep);
+
+    // 점검용 캡처: 대사 끝에서 기다리는 모습을 찍고 1초 뒤 Enter를 누른 것처럼 넘긴다
+    const Cutscene::Line* heldLine = intro.IsHolding() ? intro.CurrentLine() : nullptr;
+    if (cutsceneCapture && heldLine && intro.RevealRatio(*heldLine) >= 1.0f) { // 글자가 다 나온 뒤부터 센다
+        cutsceneHoldClock += deltaTime;
+        if (cutsceneHoldClock >= 1.0f) {
+            char name[32];
+            std::snprintf(name, sizeof(name), "hold_%02d", cutsceneHoldIndex++);
+            captureName = name;
+            captureSaveThisFrame = true;
+            cutsceneHoldClock = 0.0f;
+            intro.Advance();
+        }
+    }
+    intro.ApplyCamera(introCamera);
+
+    // 대사가 바뀌면 글자 텍스처를 새로 만든다
+    const Cutscene::Line* line = intro.CurrentLine();
+    if (line != introShownLine) {
+        introShownLine = line;
+        if (line) {
+            TextTexture::Create(introSpeakerText, line->speaker, static_cast<int>(22.0f * kTextSupersample), true);
+            TextTexture::Create(introLineText, line->text, static_cast<int>(28.0f * kTextSupersample), true,
+                                &introLineEdges);
+            SoundManager::PlaySFX("click", 0.35f, 0.1f);
+        }
+    }
+
+    if (cutsceneCapture) {
+        static const float kShots[] = { 0.4f, 2.0f, 3.8f, 5.0f, 6.2f, 7.4f, 9.0f, 11.0f, 12.8f,
+                                        14.4f, 15.6f, 16.8f, 17.8f };
+        if (cutsceneCaptureIndex < std::size(kShots) && intro.GetTime() >= kShots[cutsceneCaptureIndex] * kIntroPace) {
+            char name[32];
+            std::snprintf(name, sizeof(name), "cutscene_%02zu", cutsceneCaptureIndex);
+            captureName = name;
+            captureSaveThisFrame = true;
+            ++cutsceneCaptureIndex;
+        }
+    }
+    if (intro.IsFinished()) EndIntro();
+}
+
+void PlayScene::UpdateIntroActors(float step) {
+    const float time = intro.GetTime() / kIntroPace; // 기본 빠르기 기준 시각 (위 상수들과 비교한다)
+
+    // 집게사장: 사장실에서 나와 걷고 → 서서 호통 → 돌아서 사장실로 들어간다
+    glm::vec3 krabsFeet = krabsPath.PointAt(0.0f);
+    if (krabsLoaded) {
+        const float length = krabsPath.Length();
+        const float walkedIn = std::max(0.0f, time - kKrabsEnterTime) * kIntroPace * kKrabsWalkSpeed; // 실제 초 × 속도
+        const float walkedOut = std::max(0.0f, time - kKrabsLeaveTime) * kIntroPace * kKrabsWalkSpeed;
+        if (time < kKrabsEnterTime) {
+            krabs.visible = false;
+        } else if (time < kKrabsLeaveTime) {
+            krabs.visible = true;
+            if (!krabsDoorPlayed) {
+                krabsDoorPlayed = true;
+                SoundManager::PlaySFX("door", 0.7f);
+            }
+            if (walkedIn < length) {
+                krabsFeet = krabsPath.PointAt(walkedIn);
+                const glm::vec3 dir = krabsPath.DirectionAt(walkedIn);
+                krabs.Place(krabsFeet, glm::degrees(std::atan2(dir.x, dir.z)));
+                krabs.Play("Walk");
+            } else {
+                krabsFeet = krabsPath.PointAt(length);
+                const glm::vec3 toSponge = introSpawn - krabsFeet;
+                const float facing = glm::degrees(std::atan2(toSponge.x, toSponge.z));
+                krabs.Place(krabsFeet, TurnToward(krabs.transform.rotation.y, facing, step * 8.0f));
+                krabs.Play(time < kKrabsScoldEnd ? "Scold" : "Idle");
+            }
+        } else if (walkedOut < length) {
+            const float distance = length - walkedOut;
+            krabsFeet = krabsPath.PointAt(distance);
+            const glm::vec3 dir = -krabsPath.DirectionAt(distance);
+            krabs.Place(krabsFeet, TurnToward(krabs.transform.rotation.y, glm::degrees(std::atan2(dir.x, dir.z)),
+                                              step * 6.0f));
+            krabs.Play("Walk");
+            // 사장실 문(주방 오른쪽 벽)을 지나면 안 보이게 하고 문 소리를 낸다
+            if (krabsFeet.x > MapToWorld(glm::vec3(-2557.0f, kFloorY, 0.0f)).x) {
+                krabs.visible = false;
+                if (!krabsLeftPlayed) {
+                    krabsLeftPlayed = true;
+                    SoundManager::PlaySFX("door", 0.6f);
+                }
+            }
+        } else {
+            krabs.visible = false;
+        }
+        krabs.Update(step);
+    }
+
+    // 스폰지밥: 그릴을 보며 일하다가 → 집게사장 쪽으로 돌아보고 → 다시 그릴로
+    float targetYaw = kSpawnYaw;
+    if (krabsLoaded && time >= kSpongeTurnTime && time < kSpongeTurnBackTime) {
+        const glm::vec3 toKrabs = krabsFeet - introSpawn;
+        targetYaw = glm::degrees(std::atan2(toKrabs.z, toKrabs.x)); // Player는 forward = (cos yaw, 0, sin yaw)
+    }
+    introActorYaw = TurnToward(introActorYaw, targetYaw, step * 5.0f);
+    player.UpdateScripted(step, introSpawn, introActorYaw);
+}
+
+void PlayScene::EndIntro() {
+    introActive = false;
+    introShownLine = nullptr;
+    krabs.visible = false;
+    player.SetView(Player::View::FirstPerson);
+    player.UpdateScripted(0.0f, introSpawn, kSpawnYaw);
+    player.Spawn(introSpawn, kSpawnYaw);
+    startBannerTime = 0.0f;
+    SoundManager::SetLoop("sizzle_loop", false);
+    SoundManager::PlaySFX("bell", 0.8f);
+    if (saveSlot > 0) { // 컷신을 봤으니 이어 하기에선 다시 틀지 않는다
+        saveData.introSeen = true;
+        SaveManager::Save(saveSlot, saveData);
+    }
+}
+
+void PlayScene::DrawIntroOverlay(int width, int height) {
+    const float w = static_cast<float>(width), h = static_cast<float>(height);
+    const float scale = h / kUIReferenceHeight;
+    const float textScale = scale / kTextSupersample;
+    const float time = intro.GetTime();
+    ui.Begin(width, height);
+
+    // 위아래 검은 띠 (끝나기 직전에 빠진다)
+    const float out = glm::clamp((intro.GetDuration() - time) / kLetterboxOut, 0.0f, 1.0f);
+    const float bar = h * kLetterboxRatio * out;
+    ui.DrawRect(glm::vec4(0.0f, 0.0f, w, bar), glm::vec4(0, 0, 0, 1));
+    ui.DrawRect(glm::vec4(0.0f, h - bar, w, bar), glm::vec4(0, 0, 0, 1));
+
+    // 글자에 진한 갈색 외곽선을 둘러 그린다 (게임 UI 글자처럼). u0~u1: 텍스처에서 그릴 가로 범위
+    const auto drawOutlined = [&](const Texture& t, const glm::vec4& rect, const glm::vec4& color, float outline,
+                                  float u0 = 0.0f, float u1 = 1.0f) {
+        const float o = outline * scale;
+        const glm::vec4 ink(kDialogOutline, color.a);
+        for (int i = 0; i < 12; ++i) {
+            const float a = i * 3.14159265f / 6.0f;
+            const glm::vec2 d = glm::vec2(std::cos(a), std::sin(a)) * o;
+            ui.DrawTextureRegion(t, glm::vec4(rect.x + d.x, rect.y + d.y, rect.z, rect.w), ink, u0, u1);
+        }
+        ui.DrawTextureRegion(t, glm::vec4(rect.x, rect.y + o, rect.z, rect.w), ink, u0, u1); // 아래로 살짝 두껍게
+        ui.DrawTextureRegion(t, rect, color, u0, u1);
+    };
+
+    // 대사 상자 (노란 테두리 + 갈색 판, 왼쪽 위에 이름표)
+    if (const Cutscene::Line* line = intro.CurrentLine(); line && introLineText.IsLoaded()) {
+        const float fade = glm::clamp((time - line->start) / 0.15f, 0.0f, 1.0f) *
+                           glm::clamp((line->end - time) / 0.15f, 0.0f, 1.0f);
+        const glm::vec4 box(w * 0.5f - 480.0f * scale, h - 172.0f * scale, 960.0f * scale, 153.0f * scale);
+        ui.DrawImage(kDialogBoxPath, box, glm::vec4(1.0f, 1.0f, 1.0f, fade));
+
+        // 이름표: 말하는 사람 색을 살짝 입힌 노란 알약, 흰 글자 + 갈색 외곽선
+        const glm::vec2 nameSize(introSpeakerText.GetWidth() * textScale, introSpeakerText.GetHeight() * textScale);
+        const glm::vec4 tag(box.x + 36.0f * scale, box.y - 26.0f * scale,
+                            std::max(170.0f * scale, nameSize.x + 60.0f * scale), 50.0f * scale);
+        ui.DrawImage(kDialogNamePath, tag, glm::vec4(glm::mix(glm::vec3(1.0f), line->speakerColor, 0.55f), fade));
+        drawOutlined(introSpeakerText,
+                     glm::vec4(tag.x + (tag.z - nameSize.x) * 0.5f, tag.y + (tag.w - nameSize.y) * 0.5f, nameSize),
+                     glm::vec4(1.0f, 1.0f, 1.0f, fade), 2.0f);
+
+        // 대사: 한 글자씩. 다 나온 글자는 그대로, 지금 나오는 글자는 살짝 아래에서 떠오르며 진해진다
+        const glm::vec2 textSize(introLineText.GetWidth() * textScale, introLineText.GetHeight() * textScale);
+        const glm::vec2 textPos(box.x + 72.0f * scale, box.y + box.w * 0.47f - textSize.y * 0.5f);
+        const float revealed = intro.RevealedCharacters(*line);
+        const size_t count = introLineEdges.size();
+        const size_t shown = std::min(count, static_cast<size_t>(revealed));
+        const float shownEdge = shown == 0 ? 0.0f : (shown >= count ? 1.0f : introLineEdges[shown - 1]);
+        const glm::vec4 textColor(1.0f, 1.0f, 1.0f, fade);
+        drawOutlined(introLineText, glm::vec4(textPos, textSize), textColor, 2.0f, 0.0f, shownEdge);
+        if (shown < count) {
+            const float appear = revealed - static_cast<float>(shown); // 0 → 1
+            const float rise = (1.0f - appear) * 6.0f * scale;
+            drawOutlined(introLineText, glm::vec4(textPos.x, textPos.y + rise, textSize),
+                         glm::vec4(1.0f, 1.0f, 1.0f, fade * appear), 2.0f, shownEdge, introLineEdges[shown]);
+        }
+
+        if (shown >= count && introNextText.IsLoaded()) { // 다 나오면 오른쪽 아래에서 ▼가 통통 튄다
+            const float bounce = std::abs(std::sin(static_cast<float>(glfwGetTime()) * 4.0f)) * 4.0f * scale;
+            const glm::vec2 size(introNextText.GetWidth() * textScale, introNextText.GetHeight() * textScale);
+            drawOutlined(introNextText, glm::vec4(box.x + box.z - size.x - 40.0f * scale,
+                                                  box.y + box.w - size.y - 24.0f * scale - bounce, size),
+                         glm::vec4(1.0f, 0.88f, 0.35f, fade), 1.5f);
+        }
+    }
+
+    // 조작 안내 (위 띠 오른쪽)
+    if (introHintText.IsLoaded() && out > 0.0f) {
+        const glm::vec2 size(introHintText.GetWidth() * textScale, introHintText.GetHeight() * textScale);
+        ui.DrawTexture(introHintText, glm::vec4(w - size.x - 20.0f * scale, bar * 0.5f - size.y * 0.5f, size),
+                       glm::vec4(0.75f, 0.75f, 0.75f, out));
+    }
+
+    // 처음엔 검은 화면에서 밝아진다
+    const float fadeIn = 1.0f - glm::clamp(time / kIntroFadeIn, 0.0f, 1.0f);
+    if (fadeIn > 0.0f) ui.DrawRect(glm::vec4(0.0f, 0.0f, w, h), glm::vec4(0, 0, 0, fadeIn));
+    ui.End();
+}
+
+void PlayScene::DrawStartBanner(int width, int height) {
+    if (startBannerTime < 0.0f || startBannerTime > kStartBannerSeconds || !startBannerText.IsLoaded()) return;
+    const float w = static_cast<float>(width), h = static_cast<float>(height);
+    const float scale = h / kUIReferenceHeight;
+    const float textScale = scale / kTextSupersample;
+    const float t = startBannerTime;
+    // 튀어나오는 곡선: 0 → 1을 조금 넘었다가 돌아온다
+    const auto popOut = [](float x) {
+        x = glm::clamp(x, 0.0f, 1.0f);
+        const float c = 1.9f;
+        return 1.0f + (c + 1.0f) * std::pow(x - 1.0f, 3.0f) + c * std::pow(x - 1.0f, 2.0f);
+    };
+    // 1) 노란 띠가 가운데에서 양옆으로 쫙 펼쳐진다 (0~0.3초)
+    const float open = popOut(t / 0.3f);
+    // 2) 끝날 때는 위로 살짝 올라가며 사라진다 (마지막 0.4초)
+    const float leave = glm::clamp((t - (kStartBannerSeconds - 0.4f)) / 0.4f, 0.0f, 1.0f);
+    const float alpha = 1.0f - leave;
+    const float centerY = h * 0.3f - leave * leave * 40.0f * scale;
+
+    const glm::vec2 bannerSize(560.0f * scale * open, 86.0f * scale * (0.7f + 0.3f * open));
+    const glm::vec4 banner(w * 0.5f - bannerSize.x * 0.5f, centerY - bannerSize.y * 0.5f, bannerSize);
+    ui.Begin(width, height);
+    ui.DrawImage(kStartBannerPath, banner, glm::vec4(1.0f, 1.0f, 1.0f, alpha));
+
+    // 3) 글자는 띠가 펴진 뒤 통 튀어나온다 (0.15~0.45초), 흰 글자 + 진한 갈색 외곽선
+    const float pop = popOut((t - 0.15f) / 0.3f);
+    if (pop > 0.0f) {
+        const glm::vec2 size = glm::vec2(startBannerText.GetWidth(), startBannerText.GetHeight()) * textScale * pop;
+        const glm::vec2 pos(w * 0.5f - size.x * 0.5f, centerY - size.y * 0.5f);
+        const float o = 3.0f * scale * pop;
+        const glm::vec4 ink(kDialogOutline, alpha);
+        for (int i = 0; i < 12; ++i) {
+            const float a = i * 3.14159265f / 6.0f;
+            ui.DrawTexture(startBannerText, glm::vec4(pos + glm::vec2(std::cos(a), std::sin(a)) * o, size), ink);
+        }
+        ui.DrawTexture(startBannerText, glm::vec4(pos + glm::vec2(0.0f, o * 1.4f), size), ink);
+        ui.DrawTexture(startBannerText, glm::vec4(pos, size), glm::vec4(1.0f, 1.0f, 1.0f, alpha));
     }
     ui.End();
 }
