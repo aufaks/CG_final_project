@@ -51,9 +51,14 @@ void UI::End() {
 }
 
 void UI::DrawImage(const std::string& path, const glm::vec4& rect, const glm::vec4& color) {
+    DrawImageRegion(path, rect, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f), color);
+}
+
+void UI::DrawImageRegion(const std::string& path, const glm::vec4& rect, const glm::vec4& uvRect,
+                         const glm::vec4& color) {
     Texture* texture = ResourceManager::Get().GetTexture(path);
     if (texture) texture->Bind(0);
-    DrawQuad(rect, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f), color, texture != nullptr);
+    DrawQuad(rect, uvRect, color, texture != nullptr);
 }
 
 void UI::DrawImageBottom(const std::string& path, const glm::vec4& rect, float bottomRatio, const glm::vec4& color) {

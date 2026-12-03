@@ -1,0 +1,7 @@
+newmtl WhiteCeramic
+Ka 0.32 0.32 0.32
+Kd 0.96 0.96 0.96
+Ks 0.22 0.22 0.22
+Ns 48
+d 1.0
+illum 2

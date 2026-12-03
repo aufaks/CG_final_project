@@ -1,7 +1,9 @@
 #include "Object/InteractionSystem.h"
 #include "Cooking/Grill.h"
 #include "Cooking/CupStack.h"
+#include "Cooking/Plate.h"
 #include "Object/Door.h"
+#include "Object/TrashBin.h"
 #include "Scene/KrustyKrabLayout.h"
 
 #include <cassert>
@@ -18,6 +20,24 @@ Collider Object::GetWorldCollider() const { return {}; }
 Mesh::~Mesh() = default;
 SkinnedModel::~SkinnedModel() = default;
 bool Model::LoadObj(const std::string&, bool) { return false; }
+
+namespace {
+bool leftClick = false;
+bool dropKey = false;
+}
+
+bool InputManager::GetMouseButtonDown(int button) { return button == GLFW_MOUSE_BUTTON_LEFT && leftClick; }
+bool InputManager::GetKeyDown(int key) { return key == GLFW_KEY_Q && dropKey; }
+
+class TestTray : public TrayPickup {
+public:
+    using TrayPickup::TrayPickup;
+
+    Collider GetWorldCollider() const override {
+        return Collider::FromLocalBounds(glm::vec3(-0.225f, -0.06f, -0.16f),
+            glm::vec3(0.225f, 0.11f, 0.16f), GetMatrix());
+    }
+};
 
 class TestObject : public InteractableObject {
 public:
@@ -40,6 +60,111 @@ private:
 };
 
 int main() {
+    // 쓰레기통으로 버리면 소모품은 제거되고 하나뿐인 도구는 제자리로 돌아간다.
+    {
+        Player player;
+        player.camera.position = glm::vec3(-1.0f, 0.0f, 0.0f);
+        player.camera.yaw = 0.0f;
+        InteractionSystem interactions;
+        interactions.Add(std::make_unique<TrashBin>(std::make_unique<Model>(), glm::mat4(1.0f)));
+        auto discard = [&](PickupObject& item) {
+            item.OnPrimaryInteract(player);
+            assert(player.heldObject == &item);
+            item.UpdateHeld(player);
+            leftClick = true;
+            interactions.Update(player, true, 1.5f);
+            leftClick = false;
+            assert(player.heldObject == nullptr);
+        };
+
+        auto tray = std::make_unique<TrayPickup>(std::make_unique<Model>());
+        auto plate = std::make_unique<PlatePickup>(std::make_unique<Model>());
+        auto cup = std::make_unique<CupPickup>(std::make_unique<Model>());
+        auto* trayPtr = tray.get();
+        auto* platePtr = plate.get();
+        auto* cupPtr = cup.get();
+        platePtr->OnPrimaryInteract(player);
+        platePtr->UseOn(player, trayPtr);
+        cupPtr->OnPrimaryInteract(player);
+        cupPtr->UseOn(player, trayPtr);
+        assert(trayPtr->GetPlate() == platePtr && trayPtr->GetCup() == cupPtr);
+
+        auto lettuce = std::make_unique<IngredientPickup>(IngredientType::Lettuce, std::make_unique<Model>());
+        auto* lettucePtr = lettuce.get();
+        std::weak_ptr<const Model> plateIngredient = lettucePtr->GetSharedModel();
+        lettucePtr->OnPrimaryInteract(player);
+        lettucePtr->UseOn(player, platePtr);
+        interactions.Add(std::move(lettuce));
+        interactions.Add(std::move(tray));
+        interactions.Add(std::move(plate));
+        interactions.Add(std::move(cup));
+        discard(*trayPtr);
+        assert(interactions.Objects().size() == 1 && plateIngredient.expired());
+
+        const glm::mat4 home = glm::translate(glm::mat4(1.0f), glm::vec3(3.0f, 2.0f, -4.0f));
+        auto spatula = std::make_unique<SpatulaPickup>(std::make_unique<Model>(), home);
+        auto sauce = std::make_unique<IngredientPickup>(IngredientType::Ketchup, std::make_unique<Model>(), home);
+        auto* spatulaPtr = spatula.get();
+        auto* saucePtr = sauce.get();
+        spatulaPtr->ReturnHereOnDiscard();
+        saucePtr->ReturnHereOnDiscard();
+        interactions.Add(std::move(spatula));
+        interactions.Add(std::move(sauce));
+
+        auto patty = std::make_unique<IngredientPickup>(IngredientType::Patty, std::make_unique<Model>());
+        auto* pattyPtr = patty.get();
+        pattyPtr->PlaceOnGrill(glm::vec3(0.0f));
+        spatulaPtr->UseOn(player, pattyPtr);
+        assert(spatulaPtr->GetPatty() == pattyPtr);
+        interactions.Add(std::move(patty));
+        discard(*spatulaPtr);
+        assert(spatulaPtr->GetPatty() == nullptr && interactions.Objects().size() == 3);
+        assert(spatulaPtr->GetMatrix() == home);
+
+        discard(*saucePtr);
+        assert(saucePtr->GetMatrix() == home && interactions.Contains(saucePtr));
+        discard(*saucePtr);
+        assert(saucePtr->GetMatrix() == home && interactions.Objects().size() == 3);
+    }
+
+    {
+        Player player;
+        InteractionSystem interactions;
+        const glm::vec3 inReach = player.camera.position + player.camera.GetForward();
+        const glm::mat4 stackPosition = glm::translate(glm::mat4(1.0f), inReach);
+        bool plateRequested = false;
+        interactions.Add(std::make_unique<TrayStack>(std::make_unique<Model>(), stackPosition,
+            [&] { plateRequested = true; }, 4, 0.024f));
+
+        leftClick = true;
+        interactions.Update(player, true, 1.5f);
+        leftClick = false;
+        assert(plateRequested);
+
+        auto plate = std::make_unique<PlatePickup>(std::make_unique<Model>());
+        auto* heldPlate = plate.get();
+        plate->OnInteract(player);
+        interactions.Add(std::move(plate));
+        interactions.Update(player, true, 1.5f);
+        assert(player.heldObject == heldPlate);
+
+        const glm::vec4 screen = player.camera.GetProjectionMatrix(16.0f / 9.0f) *
+            player.camera.GetViewMatrix() * heldPlate->GetMatrix()[3];
+        assert(screen.w > 0.0f && std::abs(screen.x) < screen.w && std::abs(screen.y) < screen.w);
+
+        dropKey = true;
+        interactions.Update(player, true, 1.5f);
+        dropKey = false;
+        assert(player.heldObject == nullptr);
+
+        int cupsRequested = 0;
+        interactions.Add(std::make_unique<CupStack>(std::make_unique<Model>(), stackPosition,
+            [&] { ++cupsRequested; }));
+        leftClick = true;
+        interactions.Update(player, true, 1.5f);
+        leftClick = false;
+        assert(cupsRequested == 1);
+    }
     Player player;
     // 컵 더미는 트레이처럼 선택하면 꺼내기 요청을 보내고, 컵은 들 수 있다.
     int cupsRequested = 0;
@@ -56,7 +181,6 @@ int main() {
     assert(std::abs(cup.GetMatrix()[3].x - TrayPickup::kCupOffsetX) < 0.001f);
     assert(std::abs(cup.GetMatrix()[3].z - TrayPickup::kCupOffsetZ) < 0.001f);
     assert(TrayPickup::kBurgerOffsetX < 0 && TrayPickup::kCupOffsetZ < 0);
-    assert(cupTray.GetBurgerData().IsEmpty());
     TrayPlacementSurface cupSurface(Collider(glm::vec3(-10), glm::vec3(10)), glm::vec3(2, 0, 0));
     player.heldObject = &cupTray;
     cupTray.UseOn(player, &cupSurface);
@@ -149,24 +273,100 @@ int main() {
     assert(interactions.Objects().empty());
     assert(player.heldObject == nullptr);
 
-    // 트레이에 재료를 올린 뒤 재료 오브젝트를 정리해도 모델과 버거 데이터가 유지된다.
-    auto tray = std::make_unique<TrayPickup>(std::make_unique<Model>());
+    // 재료는 접시에만 올릴 수 있고, 접시가 트레이에서 분리되어도 재료가 유지된다.
+    auto tray = std::make_unique<TestTray>(std::make_unique<Model>());
+    auto plate = std::make_unique<PlatePickup>(std::make_unique<Model>());
+    auto drink = std::make_unique<CupPickup>(std::make_unique<Model>());
     auto ingredient = std::make_unique<IngredientPickup>(IngredientType::Lettuce, std::make_unique<Model>());
-    TrayPickup* trayPtr = tray.get();
-    IngredientPickup* ingredientPtr = ingredient.get();
+    auto* trayPtr = tray.get();
+    auto* platePtr = plate.get();
+    auto* drinkPtr = drink.get();
+    auto* ingredientPtr = ingredient.get();
     std::weak_ptr<const Model> ingredientModel = ingredientPtr->GetSharedModel();
     interactions.Add(std::move(tray));
+    interactions.Add(std::move(plate));
+    interactions.Add(std::move(drink));
     interactions.Add(std::move(ingredient));
+
     player.heldObject = ingredientPtr;
     ingredientPtr->UseOn(player, trayPtr);
+    assert(player.heldObject == ingredientPtr && !ingredientPtr->IsDestroyed());
+
+    player.heldObject = platePtr;
+    platePtr->UseOn(player, trayPtr);
+    assert(player.heldObject == nullptr && trayPtr->GetPlate() == platePtr);
+    player.heldObject = drinkPtr;
+    drinkPtr->UseOn(player, trayPtr);
+    assert(player.heldObject == nullptr && trayPtr->GetCup() == drinkPtr);
+
+    player.heldObject = ingredientPtr;
+    ingredientPtr->UseOn(player, platePtr);
     interactions.RemoveDestroyed(player);
-    assert(!ingredientModel.expired());
+    assert(player.heldObject == nullptr && !ingredientModel.expired());
+    assert(platePtr->GetBurgerData().GetIngredients().size() == 1);
+    assert(platePtr->GetBurgerData().GetIngredients()[0].type == IngredientType::Lettuce);
+
+    Grill plateGrill(Collider{}, {glm::vec3(0)});
+    SpatulaPickup plateSpatula(std::make_unique<Model>(), glm::mat4(1.0f));
+    auto cookedPatty = std::make_unique<IngredientPickup>(IngredientType::Patty, std::make_unique<Model>());
+    auto* cookedPattyPtr = cookedPatty.get();
+    interactions.Add(std::move(cookedPatty));
+    assert(plateGrill.PlacePatty(*cookedPattyPtr));
+    cookedPattyPtr->Update(10.0f);
+    plateSpatula.UseOn(player, cookedPattyPtr);
+    plateSpatula.UseOn(player, trayPtr);
+    assert(plateSpatula.GetPatty() == cookedPattyPtr);
+    plateSpatula.UseOn(player, platePtr);
+    assert(plateSpatula.GetPatty() == nullptr);
+    assert(platePtr->GetBurgerData().GetIngredients().size() == 2);
+    assert(platePtr->GetBurgerData().GetIngredients()[1].type == IngredientType::Patty);
+    interactions.RemoveDestroyed(player);
+
+    const glm::mat4 plateOffset = glm::inverse(trayPtr->GetMatrix()) * platePtr->GetMatrix();
+    const glm::mat4 drinkOffset = glm::inverse(trayPtr->GetMatrix()) * drinkPtr->GetMatrix();
+    trayPtr->OnPrimaryInteract(player);
+    trayPtr->UpdateHeld(player);
+    assert(player.heldObject == trayPtr);
+    trayPtr->Drop(player);
+    trayPtr->Update(0.1f);
     assert(player.heldObject == nullptr);
-    assert(trayPtr->GetBurgerData().GetIngredients().size() == 1);
-    assert(trayPtr->GetBurgerData().GetIngredients()[0].type == IngredientType::Lettuce);
+    assert(glm::distance(platePtr->GetMatrix()[3], (trayPtr->GetMatrix() * plateOffset)[3]) < 0.001f);
+    assert(glm::distance(drinkPtr->GetMatrix()[3], (trayPtr->GetMatrix() * drinkOffset)[3]) < 0.001f);
+
+    // 조준점이 트레이와 내용물에 모두 닿으면 접시나 컵을 먼저 집는다.
+    player.camera.yaw = -90.0f;
+    player.camera.pitch = 0.0f;
+    player.camera.useLookAt = false;
+    auto clickAt = [&](const glm::vec3& target) {
+        player.camera.position = target - player.camera.GetForward() * 0.8f;
+        leftClick = true;
+        interactions.Update(player, true, 1.5f);
+        leftClick = false;
+    };
+    clickAt(glm::vec3(platePtr->GetMatrix()[3]));
+    assert(player.heldObject == platePtr && trayPtr->GetPlate() == nullptr);
+    assert(trayPtr->GetCup() == drinkPtr && !ingredientModel.expired());
+    dropKey = true;
+    interactions.Update(player, true, 1.5f);
+    dropKey = false;
+    platePtr->Update(0.1f);
+    assert(player.heldObject == nullptr && !ingredientModel.expired());
+    clickAt(glm::vec3(drinkPtr->GetMatrix()[3]));
+    assert(player.heldObject == drinkPtr && trayPtr->GetCup() == nullptr);
+    player.heldObject = nullptr;
+    clickAt(glm::vec3(trayPtr->GetMatrix()[3]));
+    assert(player.heldObject == trayPtr);
+    player.heldObject = nullptr;
+
+    player.heldObject = platePtr;
+    platePtr->UseOn(player, trayPtr);
     trayPtr->Destroy();
     interactions.RemoveDestroyed(player);
+    assert(platePtr->GetSupport() == nullptr && !ingredientModel.expired());
+    platePtr->Destroy();
+    interactions.RemoveDestroyed(player);
     assert(ingredientModel.expired());
+    interactions.Clear(player);
 
     // 그릴과 뒤집개가 참조하는 패티가 제거되면 두 참조가 모두 안전하게 해제된다.
     auto grill = std::make_unique<Grill>(Collider{}, std::vector<glm::vec3>{glm::vec3(0)});

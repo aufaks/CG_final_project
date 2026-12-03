@@ -39,12 +39,28 @@ public:
         if (!active) return;
         const Ray ray = Ray::FromCamera(player.camera);
         float nearest = distance;
+        const auto canTarget = [&player](const InteractableObject& object) {
+            return !object.IsDestroyed() && &object != player.heldObject &&
+                (!player.heldObject || object.GetSupport() != player.heldObject) && object.CanFocus(player);
+        };
         for (const auto& object : objects) {
-            if (object->IsDestroyed() || object.get() == player.heldObject || !object->CanFocus(player)) continue;
+            if (!canTarget(*object)) continue;
             float hit = 0.0f;
             if (object->GetWorldCollider().IntersectsRay(ray.origin, ray.direction, nearest, hit)) {
                 nearest = hit;
                 focused = object.get();
+            }
+        }
+        // 트레이의 피킹 범위가 윗면의 접시나 컵을 덮으면 조준한 내용물을 우선한다.
+        if (const auto* support = focused) {
+            float nearestContent = distance;
+            for (const auto& object : objects) {
+                if (object->GetSupport() != support || !canTarget(*object)) continue;
+                float hit = 0.0f;
+                if (object->GetWorldCollider().IntersectsRay(ray.origin, ray.direction, nearestContent, hit)) {
+                    nearestContent = hit;
+                    focused = object.get();
+                }
             }
         }
         auto* held = dynamic_cast<PickupObject*>(player.heldObject);
@@ -58,8 +74,9 @@ public:
         }
         if (focused && !focused->CanPickUp() && InputManager::GetKeyDown(GLFW_KEY_E)) focused->OnInteract(player);
         if (InputManager::GetMouseButtonDown(GLFW_MOUSE_BUTTON_LEFT)) {
-            if (held) held->UseOn(player, focused);
-            else if (!player.heldObject && focused) {
+            if (held) {
+                if (!focused || !focused->ReceiveItem(player, *held)) held->UseOn(player, focused);
+            } else if (!player.heldObject && focused) {
                 focused->OnPrimaryInteract(player);
                 if (player.heldObject) {
                     focused = nullptr;

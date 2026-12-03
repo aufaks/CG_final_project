@@ -38,7 +38,7 @@ private:
     std::vector<IngredientPickup*> patties; // 씬의 상호작용 배열이 소유한다.
 };
 
-// 뒤집개는 그릴 위 패티 하나만 싣고 트레이로 옮긴다.
+// 뒤집개는 그릴 위 패티 하나만 싣고 접시로 옮긴다.
 class SpatulaPickup : public PickupObject {
 public:
     SpatulaPickup(std::unique_ptr<Model> model, const glm::mat4& matrix)
@@ -53,11 +53,18 @@ public:
             }
         } else if (auto* grill = dynamic_cast<Grill*>(target)) {
             if (grill->PlacePatty(*patty)) patty = nullptr;
-        } else if (auto* tray = dynamic_cast<TrayPickup*>(target)) {
-            tray->AddIngredient(patty->GetSharedModel(), patty->GetIngredient());
-            patty->AttachToTray();
+        } else if (auto* plate = dynamic_cast<PlatePickup*>(target)) {
+            plate->AddIngredient(patty->GetSharedModel(), patty->GetIngredient());
+            patty->AttachToPlate();
             patty = nullptr;
         }
+    }
+    void Discard() override {
+        if (patty) {
+            patty->Destroy();
+            patty = nullptr;
+        }
+        PickupObject::Discard();
     }
     void Drop(Player& player) override {
         if (patty) {

@@ -29,7 +29,9 @@ inline constexpr float kGrillZ[] = { 2602.7f, 2604.1f };
 inline constexpr float kGrillY = -121.87f;
 inline const glm::vec3 kWorktopMin(-2584.77f,-125.47f,2601.39f), kWorktopMax(-2580.88f,-122.70f,2604.12f);
 inline const glm::vec3 kWorktopCenter(-2582.825f,-122.712f,2602.755f);
+inline const glm::vec3 kTrashBinPosition(-2595.25f, kFloorY, 2603.2f);
 inline const glm::vec3 kTrayStackPosition(-2591.13f,-121.72f,2627.5f);
+inline const glm::vec3 kPlateStackPosition(-2593.87f,-121.72f,2627.5f);
 inline const glm::vec3 kCupStackPosition(-2588.4f,-121.72f,2627.5f);
 inline constexpr float kBoxLeftX = -2597.0f, kBoxRightX = -2558.0f, kBoxFirstZ = 2641.0f, kBoxSpacingZ = 9.0f;
 inline constexpr IngredientType kBoxTypes[] = { IngredientType::Bottom_Bun, IngredientType::Patty,

@@ -9,6 +9,7 @@ class InteractableObject : public Object {
 public:
     virtual void OnInteract(Player& player) {}
     virtual void OnPrimaryInteract(Player& player) { if (CanPickUp()) OnInteract(player); }
+    virtual const InteractableObject* GetSupport() const { return nullptr; }
     virtual bool CanPickUp() const { return false; }
     virtual bool CanFocus(const Player&) const { return true; }
     virtual bool ReceiveItem(Player&, PickupObject&) { return false; }
