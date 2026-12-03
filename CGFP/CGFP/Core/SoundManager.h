@@ -2,7 +2,7 @@
 #include <string>
 
 // 사운드: BGM, 효과음 재생 (XAudio2, Windows 기본 포함)
-// 소리 파일은 sound/<이름>.wav (16비트 PCM). tools/make_sounds.py가 만든다.
+// 소리 파일은 sound/<이름>.wav (16비트 PCM). 어떤 이름을 쓰는지는 sound/README.md에 있다.
 // 오디오 장치가 없거나 파일이 없으면 조용히 아무 소리도 내지 않는다.
 class SoundManager {
 public:
