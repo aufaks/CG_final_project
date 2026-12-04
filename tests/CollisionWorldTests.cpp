@@ -60,6 +60,22 @@ int main() {
 
     // 양쪽 문으로 순간이동한 위치와 주방 시작 위치가 벽에 끼지 않는지 확인한다.
     using namespace KrustyKrabLayout;
+    // 원본 튀김기에서 양쪽 부품을 떼어 내고 본체를 유지한다.
+    const auto detachable = [](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c) {
+        return KrustyKrabRules::DetachableFryerPart("Frier1Mtl", a, b, c);
+    };
+    assert(detachable({-2569.92f, -121.796f, 2604.32f}, {-2569.37f, -121.796f, 2604.32f},
+        {-2569.37f, -121.796f, 2605.28f}));
+    assert(detachable({-2569.58f, -122.67f, 2605.0f}, {-2569.16f, -123.10f, 2605.13f},
+        {-2569.36f, -122.58f, 2605.0f}));
+    assert(detachable({-2571.73f, -121.796f, 2604.32f}, {-2571.19f, -121.796f, 2604.32f},
+        {-2571.19f, -121.796f, 2605.28f}));
+    assert(detachable({-2571.49f, -122.71f, 2605.0f}, {-2571.57f, -123.13f, 2605.13f},
+        {-2571.98f, -123.05f, 2605.13f}));
+    assert(!detachable({-2570.55f, -120.773f, 2601.81f}, {-2568.51f, -120.773f, 2601.81f},
+        {-2568.51f, -120.773f, 2601.14f}));
+    assert(kFryerWells[0].max.x < kFryerWells[1].min.x);
+    assert(kCoralBoxPosition.x > kStorageDoor.max.x && kCoralBoxPosition.z > kStorageDoor.max.z);
     constexpr float mapScale = 1200.0f / 7033.67f;
     const glm::vec3 points[] = { kSpawnFeetInObj, kHallDoor.first, kHallDoor.second,
                                  kStorageDoor.first, kStorageDoor.second, kOfficeDoor.first, kOfficeDoor.second };

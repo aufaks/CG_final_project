@@ -32,6 +32,22 @@ struct KrustyKrabRules {
             center.y >= -121.9f && center.y <= -118.5f &&
             center.z >= 2614.0f && center.z <= 2624.7f;
     }
+    static bool DetachableFryerPart(const std::string& material, const glm::vec3& a,
+                                     const glm::vec3& b, const glm::vec3& c) {
+        if (material != "Frier1Mtl") return false;
+        const glm::vec3 min = glm::min(a, glm::min(b, c));
+        const glm::vec3 max = glm::max(a, glm::max(b, c));
+        const auto inside = [&](const glm::vec3& lower, const glm::vec3& upper) {
+            return glm::all(glm::greaterThanEqual(min, lower)) && glm::all(glm::lessThanEqual(max, upper));
+        };
+        // 양쪽 뜰채 몸체·손잡이와 밸브를 분리하고 튀김기 본체는 유지한다.
+        return inside({-2570.24f, -122.79f, 2602.44f}, {-2569.03f, -121.76f, 2604.34f}) ||
+            inside({-2569.93f, -121.798f, 2604.31f}, {-2569.36f, -121.794f, 2605.29f}) ||
+            inside({-2569.68f, -123.19f, 2604.99f}, {-2569.06f, -122.57f, 2605.14f}) ||
+            inside({-2572.06f, -122.79f, 2602.44f}, {-2570.85f, -121.76f, 2604.34f}) ||
+            inside({-2571.74f, -121.798f, 2604.31f}, {-2571.18f, -121.794f, 2605.29f}) ||
+            inside({-2572.04f, -123.19f, 2604.99f}, {-2571.43f, -122.57f, 2605.14f});
+    }
     static bool WarehouseClutter(const std::string& material, const glm::vec3& center) {
         // 창고 입구에서 바닥 위에 떠 있는 통과 벽을 뚫고 나온 얼음 장식을 숨긴다.
         const bool floatingBarrel = material == "Barrel1Mtl" &&

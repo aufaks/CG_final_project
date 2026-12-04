@@ -236,6 +236,9 @@
     <ClInclude Include="Cooking\SodaNozzle.h">
       <Filter>요리</Filter>
     </ClInclude>
+    <ClInclude Include="Cooking\CoralFryer.h">
+      <Filter>요리</Filter>
+    </ClInclude>
     <ClInclude Include="Cooking\CupStack.h">
       <Filter>요리</Filter>
     </ClInclude>

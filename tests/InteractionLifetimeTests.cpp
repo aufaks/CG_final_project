@@ -1,6 +1,7 @@
 #include "Object/InteractionSystem.h"
 #include "Cooking/Grill.h"
 #include "Cooking/CupStack.h"
+#include "Cooking/CoralFryer.h"
 #include "Cooking/SodaNozzle.h"
 #include "Cooking/Plate.h"
 #include "Cooking/PrettyBurgerMaker.h"
@@ -24,6 +25,8 @@ Mesh::~Mesh() = default;
 SkinnedModel::~SkinnedModel() = default;
 bool Model::LoadObj(const std::string&, bool) { return false; }
 void Model::Draw(ShaderManager&, const glm::mat4&, const glm::vec3&, float) const {}
+void ShaderManager::SetBool(const char*, bool) const {}
+void ShaderManager::SetVec3(const char*, const glm::vec3&) const {}
 
 namespace {
 bool leftClick = false;
@@ -65,6 +68,71 @@ private:
 };
 
 int main() {
+    // 기름이 찬 동안에만 익고, 뜰채를 들면 조리가 멈춘다. 트레이 위 봉지에 익힘 상태를 보존한다.
+    {
+        Player player;
+        const Collider bounds(glm::vec3(-0.1f), glm::vec3(0.1f));
+        Fryer fryer(bounds, std::make_unique<Model>(), glm::mat4(1.0f));
+        FryerValve valve(std::make_unique<Model>(), glm::mat4(1.0f), fryer);
+        FryerBasket basket(std::make_unique<Model>(), glm::mat4(1.0f), fryer);
+        Fryer otherWell(bounds, std::make_unique<Model>(), glm::mat4(1.0f));
+        FryerValve otherValve(std::make_unique<Model>(), glm::mat4(1.0f), otherWell);
+        FryerBasket otherBasket(std::make_unique<Model>(), glm::mat4(1.0f), otherWell);
+        CoralPickup otherCoral(std::make_unique<Model>());
+        otherCoral.OnInteract(player);
+        assert(otherWell.ReceiveItem(player, otherCoral));
+        otherValve.OnInteract(player);
+        otherWell.Update(10.0f);
+        assert(!fryer.HasOil() && otherWell.HasOil() && otherBasket.GetFryState() == CookState::Cooked);
+        otherValve.OnInteract(player);
+        CoralPickup coral(std::make_unique<Model>());
+        coral.OnInteract(player);
+        assert(fryer.CanReceiveItem(coral));
+        assert(fryer.ReceiveItem(player, coral));
+        assert(coral.IsDestroyed() && !player.heldObject && basket.HasCoral());
+        assert(!fryer.CanReceiveItem(coral));
+        fryer.Update(30.0f);
+        assert(basket.GetFryState() == CookState::Raw);
+        valve.OnInteract(player);
+        assert(fryer.HasOil());
+        fryer.Update(6.0f);
+        valve.OnInteract(player);
+        assert(!fryer.HasOil());
+        fryer.Update(30.0f);
+        assert(basket.GetFryState() == CookState::Raw);
+        valve.OnInteract(player);
+        fryer.Update(4.0f);
+        assert(basket.GetFryState() == CookState::Cooked);
+
+        basket.OnPrimaryInteract(player);
+        assert(player.heldObject == &basket && !fryer.GetBasket() && basket.HasCoral());
+        fryer.Update(30.0f);
+        assert(basket.GetFryState() == CookState::Cooked);
+        FryBag bag(std::make_unique<Model>());
+        assert(!basket.CanUseOn(player, bag));
+        TrayPickup tray(std::make_unique<Model>());
+        player.heldObject = nullptr;
+        bag.OnInteract(player);
+        bag.UseOn(player, &tray);
+        assert(tray.GetFryBag() == &bag && !player.heldObject);
+
+        basket.OnInteract(player);
+        assert(basket.CanUseOn(player, bag) && bag.CanFocus(player));
+        basket.UseOn(player, &bag);
+        assert(!basket.HasCoral() && player.heldObject == &basket && bag.GetFryState() == CookState::Cooked);
+        assert(!basket.CanUseOn(player, bag));
+        assert(fryer.ReceiveItem(player, basket) && !player.heldObject && fryer.GetBasket() == &basket);
+
+        CoralPickup nextCoral(std::make_unique<Model>());
+        nextCoral.OnInteract(player);
+        assert(fryer.ReceiveItem(player, nextCoral));
+        fryer.Update(18.0f);
+        assert(basket.GetFryState() == CookState::Burnt);
+        basket.OnInteract(player);
+        basket.Discard();
+        assert(!basket.HasCoral() && fryer.GetBasket() == &basket);
+    }
+
     // 이쁜이 버거로 바꿔도 접시와 재료를 유지하고 매번 새 색을 고른다.
     {
         Player player;

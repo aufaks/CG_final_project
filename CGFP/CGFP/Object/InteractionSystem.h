@@ -63,7 +63,7 @@ public:
         for (const auto& object : objects) {
             if (!canTarget(*object)) continue;
             float hit = 0.0f;
-            if (object->GetWorldCollider().IntersectsRay(ray.origin, ray.direction, nearest, hit) && hit < wallDistance) {
+            if (object->IntersectsPickingRay(ray.origin, ray.direction, nearest, hit) && hit < wallDistance) {
                 nearest = hit;
                 focused = object.get();
             }
@@ -74,7 +74,7 @@ public:
             for (const auto& object : objects) {
                 if (object->GetSupport() != support || !canTarget(*object)) continue;
                 float hit = 0.0f;
-                if (object->GetWorldCollider().IntersectsRay(ray.origin, ray.direction, nearestContent, hit) && hit < wallDistance) {
+                if (object->IntersectsPickingRay(ray.origin, ray.direction, nearestContent, hit) && hit < wallDistance) {
                     nearestContent = hit;
                     focused = object.get();
                 }

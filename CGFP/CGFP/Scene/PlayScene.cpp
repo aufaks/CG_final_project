@@ -7,6 +7,7 @@
 #include "Cooking/Grill.h"
 #include "Cooking/TrayStack.h"
 #include "Cooking/CupStack.h"
+#include "Cooking/CoralFryer.h"
 #include "Cooking/Plate.h"
 #include "Cooking/PrettyBurgerMaker.h"
 #include "Cooking/SodaNozzle.h"
@@ -35,6 +36,7 @@ const char* kTrayPath = "obj/imported/fast-food-tray/FastFoodTray.obj";
 const char* kPlatePath = "obj/props/plate/plate.obj";
 const char* kTrashBinPath = "obj/props/trash-bin/trash-bin.obj";
 const char* kCupPath = "obj/props/coke/coke-cup.obj";
+const char* kFryBagPath = "obj/props/coral-fryer/fry-bag.obj";
 const char* CupAccessoryPath(CupAccessory type) {
     return type == CupAccessory::Lid ? "obj/props/coke/cup-lid.obj" : "obj/props/coke/cup-straw.obj";
 }
@@ -43,6 +45,7 @@ const char* kIngredientModels[] = {
     "Tomato.obj", "Onion.obj", "KetchupBottle.obj", "MustardBottle.obj", "TopBun.obj"
 };
 std::string IngredientModelPath(IngredientType type) {
+    if (type == IngredientType::Coral) return "obj/props/coral-fryer/coral.obj";
     return std::string("obj/imported/burger-ingredients/") + kIngredientModels[static_cast<int>(type)];
 }
 const char* kPlayerModelPath = "obj/imported/spongebob-squarepants/spongebob_bind.obj";
@@ -158,6 +161,7 @@ void PlayScene::Exit() {
     pendingCupAccessory.reset();
     pendingTray = false;
     pendingCup = false;
+    pendingFryBag = false;
     pendingPlate = false;
     customerManager.customers.clear(); // 손님 메시(GL 버퍼)는 컨텍스트가 살아 있을 때 지운다
     squidward.Unload();
@@ -354,6 +358,7 @@ void PlayScene::LoadMap() {
     SetupTrayStack();
     SetupCupStack();
     SetupDrinkShelf();
+    SetupCoralFryer();
     SetupPlateStack();
     // 그릴 본체와 조리 면의 위치는 집게리아 OBJ 원본 좌표를 사용한다.
     std::vector<glm::vec3> grillPositions;
@@ -417,15 +422,18 @@ void PlayScene::SetupCollisions() {
         }
     }
     // 창고 재료 상자는 월드 단위 크기로 생성하므로 충돌도 같은 크기를 사용한다.
-    for (int i = 0; i < 8; ++i) {
-        const glm::vec3 center = MapToWorld(glm::vec3(i < 4 ? kBoxLeftX : kBoxRightX,
-            kFloorY, kBoxFirstZ + (i % 4) * kBoxSpacingZ));
+    const auto addBoxCollision = [&](const glm::vec3& position) {
+        const glm::vec3 center = MapToWorld(position);
         const Collider box(center + glm::vec3(-0.26f, -0.01f, -0.26f),
                            center + glm::vec3(0.26f, 0.50f, 0.26f));
         collisions.Add(box);
         collisions.AddDropObstacle(box);
         collisions.AddSupport(box);
+    };
+    for (int i = 0; i < 8; ++i) {
+        addBoxCollision(glm::vec3(i < 4 ? kBoxLeftX : kBoxRightX, kFloorY, kBoxFirstZ + (i % 4) * kBoxSpacingZ));
     }
+    addBoxCollision(kCoralBoxPosition);
     player.SetCollisionWorld(&collisions);
 }
 
@@ -495,6 +503,7 @@ void PlayScene::Update(float deltaTime) {
     if (!interactions.Contains(spatulaPickup)) spatulaPickup = nullptr;
     for (const auto& object : interactions.Objects()) {
         if (auto* pickup = dynamic_cast<PickupObject*>(object.get())) pickup->Update(deltaTime);
+        else if (auto* fryer = dynamic_cast<Fryer*>(object.get())) fryer->Update(deltaTime);
     }
     if (pendingIngredient) {
         DispenseIngredient(*pendingIngredient);
@@ -507,6 +516,10 @@ void PlayScene::Update(float deltaTime) {
     if (pendingCup) {
         DispenseCup();
         pendingCup = false;
+    }
+    if (pendingFryBag) {
+        DispenseFryBag();
+        pendingFryBag = false;
     }
     if (pendingCupAccessory) {
         DispenseCupAccessory(*pendingCupAccessory);
@@ -572,6 +585,45 @@ void PlayScene::SetupDrinkShelf() {
             [this, type] { pendingCupAccessory = type; }, isLid ? 5 : 4,
             isLid ? 0.012f : 0.022f, isLid ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
     }
+    auto bags = std::make_unique<Model>();
+    if (bags->LoadObj(kFryBagPath)) {
+        const glm::vec3 top(drinkShelfMatrix * glm::vec4(0.18f, 4.36f, -0.47f, 1.0f));
+        const glm::mat4 base = glm::translate(glm::mat4(1.0f), top);
+        interactions.Add(std::make_unique<TrayStack>(std::move(bags), base,
+            [this] { pendingFryBag = true; }, 4, 0.019f));
+    }
+}
+
+void PlayScene::SetupCoralFryer() {
+    const auto placement = [&](const glm::vec3& position) {
+        const glm::mat4 base = glm::translate(glm::mat4(1.0f), MapToWorld(position));
+        return glm::scale(base, glm::vec3(mapScale / kFryerPartAssetScale));
+    };
+    for (const auto& well : kFryerWells) {
+        auto oil = std::make_unique<Model>();
+        auto basket = std::make_unique<Model>();
+        auto valve = std::make_unique<Model>();
+        if (!oil->LoadObj("obj/props/coral-fryer/oil.obj") ||
+            !basket->LoadObj(well.basketPath) || !valve->LoadObj(well.valvePath)) continue;
+
+        auto fryer = std::make_unique<Fryer>(Collider(MapToWorld(well.min), MapToWorld(well.max)),
+            std::move(oil), placement(well.oil));
+        auto* station = fryer.get();
+        interactions.Add(std::move(fryer));
+        interactions.Add(std::make_unique<FryerBasket>(std::move(basket), placement(well.basket), *station));
+        interactions.Add(std::make_unique<FryerValve>(std::move(valve), placement(well.valve), *station));
+    }
+}
+
+void PlayScene::DispenseFryBag() {
+    if (player.heldObject) return;
+    auto model = std::make_unique<Model>();
+    if (!model->LoadObj(kFryBagPath)) return;
+
+    auto bag = std::make_unique<FryBag>(std::move(model));
+    bag->OnInteract(player);
+    bag->UpdateHeld(player);
+    interactions.Add(std::move(bag));
 }
 
 void PlayScene::DispenseCupAccessory(CupAccessory type) {
@@ -642,6 +694,10 @@ void PlayScene::SetupIngredientBoxes() {
         interactions.Add(std::make_unique<IngredientBox>(type, position, ingredientBoxMesh.get(), contentsTexture,
             [this](IngredientType selected) { pendingIngredient = selected; }));
     }
+    Texture* coralTexture = ResourceManager::Get().GetTexture("obj/props/coral-fryer/coral-box.png");
+    const glm::vec3 coralBox = MapToWorld(kCoralBoxPosition) + glm::vec3(0, 0.25f, 0);
+    interactions.Add(std::make_unique<IngredientBox>(IngredientType::Coral, coralBox, ingredientBoxMesh.get(),
+        coralTexture, [this](IngredientType selected) { pendingIngredient = selected; }));
 }
 
 void PlayScene::DispenseIngredient(IngredientType type) {
@@ -651,7 +707,9 @@ void PlayScene::DispenseIngredient(IngredientType type) {
         std::cerr << "[PlayScene] 재료 모델을 불러오지 못했습니다.\n";
         return;
     }
-    auto ingredient = std::make_unique<IngredientPickup>(type, std::move(model));
+    std::unique_ptr<PickupObject> ingredient;
+    if (type == IngredientType::Coral) ingredient = std::make_unique<CoralPickup>(std::move(model));
+    else ingredient = std::make_unique<IngredientPickup>(type, std::move(model));
     ingredient->OnInteract(player);
     ingredient->UpdateHeld(player);
     interactions.Add(std::move(ingredient));
@@ -723,6 +781,10 @@ void PlayScene::Render() {
             box->DrawPreview(shaders);
         } else if (const auto* maker = dynamic_cast<PrettyBurgerMaker*>(object.get())) {
             maker->GetModel().Draw(shaders, maker->GetMatrix(), camera.position);
+        } else if (const auto* fryer = dynamic_cast<Fryer*>(object.get())) {
+            fryer->DrawWell(shaders, camera.position);
+        } else if (const auto* valve = dynamic_cast<FryerValve*>(object.get())) {
+            valve->GetModel().Draw(shaders, valve->GetMatrix(), camera.position);
         } else if (const auto* bin = dynamic_cast<TrashBin*>(object.get())) {
             bin->GetModel().Draw(shaders, bin->GetMatrix(), camera.position);
         } else if (auto* stack = dynamic_cast<TrayStack*>(object.get())) {
@@ -740,6 +802,8 @@ void PlayScene::Render() {
 
     const auto drawTrayContents = [&](const TrayPickup& tray, const glm::mat4& matrix, float opacity) {
         const glm::mat4 transform = matrix * glm::inverse(tray.GetMatrix());
+        if (const auto* bag = tray.GetFryBag())
+            bag->DrawModel(shaders, transform * bag->GetMatrix(), camera.position, opacity);
         if (const auto* cup = tray.GetCup())
             cup->DrawModel(shaders, transform * cup->GetMatrix(), camera.position, opacity);
         if (const auto* plate = dynamic_cast<const PlatePickup*>(tray.GetPlate())) {
@@ -775,9 +839,13 @@ void PlayScene::Render() {
     const auto* focusedSign = dynamic_cast<ShopSign*>(focusedObject);
     const auto* focusedNozzle = dynamic_cast<SodaNozzle*>(focusedObject);
     const auto* focusedMaker = dynamic_cast<PrettyBurgerMaker*>(focusedObject);
+    const auto* focusedFryer = dynamic_cast<Fryer*>(focusedObject);
+    const auto* focusedValve = dynamic_cast<FryerValve*>(focusedObject);
     const bool outlineNozzle = focusedNozzle && sodaDispenser && focusedNozzle->CanFocus(player);
     const Mesh* outlineMesh = focusedDoor ? focusedDoor->GetOutlineMesh() : (focusedBox ? focusedBox->mesh : nullptr);
-    const Model* outlineModel = focusedMaker ? &focusedMaker->GetModel() :
+    const Model* outlineModel = focusedFryer ? map.get() :
+        focusedValve ? &focusedValve->GetModel() :
+        focusedMaker ? &focusedMaker->GetModel() :
         focusedPickup ? &focusedPickup->GetModel() :
         (focusedStack ? &focusedStack->GetModel() : (focusedBin ? &focusedBin->GetModel() :
             (focusedSign ? &focusedSign->GetModel() : (outlineNozzle ? sodaDispenser.get() : nullptr))));
@@ -785,7 +853,8 @@ void PlayScene::Render() {
         shaders.Use("outline");
         shaders.SetMat4("uProjection", projection);
         shaders.SetMat4("uView", view);
-        const glm::mat4 outlinedMatrix = focusedMaker ? focusedMaker->GetMatrix() :
+        const glm::mat4 outlinedMatrix = focusedValve ? focusedValve->GetMatrix() :
+            focusedMaker ? focusedMaker->GetMatrix() :
             focusedPickup ? focusedPickup->GetMatrix() :
             (focusedStack ? focusedStack->GetMatrix() : (focusedBin ? focusedBin->GetMatrix() :
                 (focusedSign ? focusedSign->GetMatrix() : (focusedBox ? focusedBox->transform.GetMatrix() :
@@ -794,7 +863,7 @@ void PlayScene::Render() {
         const auto drawOutlineGeometry = [&](const glm::mat4& matrix) {
             shaders.SetMat4("uModel", matrix);
             if (focusedStack) focusedStack->DrawGeometry(shaders, matrix);
-            else if (outlineModel) outlineModel->DrawGeometry(outlineNozzle ? "ColaNozzle" : "");
+            else if (outlineModel) outlineModel->DrawGeometry(outlineNozzle ? "ColaNozzle" : (focusedFryer ? "Frier1Mtl" : ""));
             else outlineMesh->Draw();
             if (const auto* plate = dynamic_cast<const PlatePickup*>(focusedPickup))
                 plate->DrawContentsGeometry(shaders, matrix);
@@ -819,9 +888,9 @@ void PlayScene::Render() {
         const glm::vec3 boundsMin = outlineModel ? outlineModel->GetBoundsMin() : outlineMesh->GetBoundsMin();
         const glm::vec3 boundsMax = outlineModel ? outlineModel->GetBoundsMax() : outlineMesh->GetBoundsMax();
         glm::vec3 center = (boundsMin + boundsMax) * 0.5f;
-        if (outlineNozzle) {
-            const Collider nozzleBounds = focusedNozzle->GetWorldCollider();
-            const glm::vec3 worldCenter = (nozzleBounds.min + nozzleBounds.max) * 0.5f;
+        if (outlineNozzle || focusedFryer) {
+            const Collider focusBounds = focusedObject->GetWorldCollider();
+            const glm::vec3 worldCenter = (focusBounds.min + focusBounds.max) * 0.5f;
             center = glm::vec3(glm::inverse(outlinedMatrix) * glm::vec4(worldCenter, 1.0f));
         }
         const glm::vec3 outlineScale = outlineNozzle ? glm::vec3(1.14f, 1.09f, 1.10f) : glm::vec3(1.08f, 1.05f, 1.08f);

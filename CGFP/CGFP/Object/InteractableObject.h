@@ -12,6 +12,10 @@ public:
     virtual const InteractableObject* GetSupport() const { return nullptr; }
     virtual bool CanPickUp() const { return false; }
     virtual bool CanFocus(const Player&) const { return true; }
+    virtual bool IntersectsPickingRay(const glm::vec3& origin, const glm::vec3& direction,
+                                      float distance, float& hit) const {
+        return GetWorldCollider().IntersectsRay(origin, direction, distance, hit);
+    }
     virtual bool UsesInteractKey() const { return false; }
     virtual bool CanPrimaryInteract() const { return CanPickUp(); }
     virtual bool CanReceiveItem(const PickupObject&) const { return false; }

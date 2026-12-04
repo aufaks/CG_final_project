@@ -42,11 +42,13 @@ private:
     void SetupTrayStack();
     void SetupCupStack();
     void SetupDrinkShelf();
+    void SetupCoralFryer();
     void SetupPlateStack();
     void SetupCollisions();
     void DispenseTray();
     void DispenseCup();
     void DispenseCupAccessory(CupAccessory type);
+    void DispenseFryBag();
     void DispensePlate();
     void DispenseIngredient(IngredientType type);
     glm::vec3 MapToWorld(const glm::vec3& objPosition) const; // 맵 OBJ 좌표 → 월드 좌표
@@ -88,6 +90,7 @@ private:
     std::optional<IngredientType> pendingIngredient;
     bool pendingTray = false;
     bool pendingCup = false;
+    bool pendingFryBag = false;
     std::optional<CupAccessory> pendingCupAccessory;
     bool pendingPlate = false;
     bool squidwardLoaded = false;

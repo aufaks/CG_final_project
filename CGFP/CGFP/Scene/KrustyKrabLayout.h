@@ -31,6 +31,23 @@ struct DoorLayout { glm::vec3 min, max, first, second; };
 inline const DoorLayout kHallDoor = { {-2593.2f,-125.6f,2600.2f}, {-2586.9f,-113.8f,2601.7f}, {-2590.0f,kFloorY,2597.8f}, {-2590.0f,kFloorY,2603.8f} };
 inline const DoorLayout kStorageDoor = { {-2585.2f,-125.6f,2628.6f}, {-2576.3f,-114.4f,2631.1f}, {-2580.8f,kFloorY,2626.6f}, {-2580.8f,kFloorY,2633.2f} };
 inline const DoorLayout kOfficeDoor = { {-2558.1f,-125.6f,2604.0f}, {-2557.0f,-113.8f,2610.1f}, {-2560.6f,kFloorY,2607.0f}, {-2554.2f,kFloorY,2607.0f} };
+struct FryerWellLayout {
+    glm::vec3 min, max;
+    glm::vec3 basket, oil, valve;
+    const char* basketPath;
+    const char* valvePath;
+};
+inline constexpr float kFryerPartAssetScale = 0.17f;
+inline const FryerWellLayout kFryerWells[] = {
+    {{-2572.09f, -122.52f, 2602.27f}, {-2570.81f, -121.68f, 2604.43f},
+        {-2571.455f, -122.21f, 2603.39f}, {-2571.455f, -122.145f, 2603.39f},
+        {-2571.735f, -122.8815f, 2605.0f},
+        "obj/props/coral-fryer/basket-left.obj", "obj/props/coral-fryer/valve-left.obj"},
+    {{-2570.29f, -122.52f, 2602.27f}, {-2569.01f, -121.68f, 2604.43f},
+        {-2569.635f, -122.21f, 2603.39f}, {-2569.635f, -122.145f, 2603.39f},
+        {-2569.37f, -122.8815f, 2605.0f},
+        "obj/props/coral-fryer/basket.obj", "obj/props/coral-fryer/valve.obj"}
+};
 inline const glm::vec3 kGrillMin(-2579.93f,-125.23f,2601.89f), kGrillMax(-2573.53f,-121.89f,2605.39f);
 inline constexpr float kGrillX[] = { -2578.7f, -2576.7f, -2574.7f };
 inline constexpr float kGrillZ[] = { 2602.7f, 2604.1f };
@@ -44,6 +61,7 @@ inline const glm::vec3 kTrashBinPosition(-2595.25f, kFloorY, 2603.2f);
 inline const glm::vec3 kTrayStackPosition(-2591.13f,-121.72f,2627.5f);
 inline const glm::vec3 kPlateStackPosition(-2593.87f,-121.72f,2627.5f);
 inline const glm::vec3 kCupStackPosition(-2588.4f,-121.72f,2627.5f);
+inline const glm::vec3 kCoralBoxPosition(-2572.3f, kFloorY, 2633.4f);
 inline constexpr float kBoxLeftX = -2597.0f, kBoxRightX = -2558.0f, kBoxFirstZ = 2641.0f, kBoxSpacingZ = 9.0f;
 inline constexpr IngredientType kBoxTypes[] = { IngredientType::Bottom_Bun, IngredientType::Patty,
     IngredientType::Lettuce, IngredientType::Cheese, IngredientType::Pickle,

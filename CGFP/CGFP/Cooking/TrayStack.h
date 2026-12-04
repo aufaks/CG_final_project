@@ -76,6 +76,13 @@ public:
         return true;
     }
     void RemoveCup(const PickupObject* value) { if (cup == value) cup = nullptr; }
+    const PickupObject* GetFryBag() const { return fryBag; }
+    bool SetFryBag(PickupObject* value) {
+        if (!value || fryBag) return false;
+        fryBag = value;
+        return true;
+    }
+    void RemoveFryBag(const PickupObject* value) { if (fryBag == value) fryBag = nullptr; }
     const PickupObject* GetPlate() const { return plate; }
     bool SetPlate(PickupObject* value) {
         if (!value || plate) return false;
@@ -86,6 +93,7 @@ public:
     void OnObjectRemoving(const InteractableObject* object) override {
         if (cup == object) cup = nullptr;
         if (plate == object) plate = nullptr;
+        if (fryBag == object) fryBag = nullptr;
     }
     bool CanUseOn(const Player& player, const InteractableObject& target) const override {
         const auto* surface = dynamic_cast<const TrayPlacementSurface*>(&target);
@@ -101,12 +109,14 @@ public:
     void Discard() override {
         if (plate) plate->Discard();
         if (cup) cup->Discard();
+        if (fryBag) fryBag->Discard();
         PickupObject::Discard();
     }
     void UpdateHeld(const Player& player) override { UpdateHeldFlatItem(player); }
 private:
     PickupObject* cup = nullptr; // 상호작용 배열이 소유한다.
     PickupObject* plate = nullptr;
+    PickupObject* fryBag = nullptr;
 };
 
 inline bool TrayPlacementSurface::CanFocus(const Player& player) const {
