@@ -830,7 +830,7 @@ void PlayScene::DrawShiftHud(int width, int height) {
     const float scale = std::min(width / 1280.0f, height / kUIReferenceHeight);
     constexpr float glyphWidth = 21.0f;
     constexpr float glyphHeight = 28.0f;
-    constexpr std::string_view glyphs = "0123456789,$AMP:";
+    constexpr std::string_view glyphs = "0123456789,$AMP:Day";
     constexpr float atlasCell = 1.0f / static_cast<float>(glyphs.size());
     std::string amount = std::to_string(GetMoney());
     for (int i = static_cast<int>(amount.size()) - 3; i > 0; i -= 3)
@@ -840,6 +840,12 @@ void PlayScene::DrawShiftHud(int width, int height) {
     const float panelWidth = (78.0f + glyphWidth * static_cast<float>(amount.size())) * scale;
     const float right = width - 24.0f * scale;
     const glm::vec4 clockRect(right - 156.0f * scale, 16.0f * scale, 156.0f * scale, 34.0f * scale);
+    const std::string dayText = "Day " + std::to_string(dayManager.day);
+    const float clockGlyphScale = 0.8f * scale;
+    constexpr float spaceAdvance = 0.45f;
+    const float dayWidth = 28.0f * scale +
+        glyphWidth * clockGlyphScale * (static_cast<float>(dayText.size() - 1) + spaceAdvance);
+    const glm::vec4 dayRect(clockRect.x - 8.0f * scale - dayWidth, clockRect.y, dayWidth, clockRect.w);
     const glm::vec4 rect(right - panelWidth, clockRect.y + clockRect.w + 8.0f * scale, panelWidth, 48.0f * scale);
     const glm::vec4 ink(0.12f, 0.25f, 0.16f, 1.0f);
 
@@ -855,13 +861,15 @@ void PlayScene::DrawShiftHud(int width, int height) {
                     glm::vec4(x, y, glyphWidth * glyphScale, glyphHeight * glyphScale),
                     glm::vec4(static_cast<float>(cell) * atlasCell, 0.0f, atlasCell, 1.0f), ink);
             }
-            x += glyphWidth * glyphScale * (glyph == ' ' ? 0.45f : 1.0f);
+            x += glyphWidth * glyphScale * (glyph == ' ' ? spaceAdvance : 1.0f);
         }
     };
 
     ui.Begin(width, height);
+    drawCard(dayRect);
+    drawText(dayText, dayRect.x + 14.0f * scale, dayRect.y + 6.0f * scale, clockGlyphScale);
     drawCard(clockRect);
-    drawText(dayManager.GetClockText(), clockRect.x + 14.0f * scale, clockRect.y + 6.0f * scale, 0.8f * scale);
+    drawText(dayManager.GetClockText(), clockRect.x + 14.0f * scale, clockRect.y + 6.0f * scale, clockGlyphScale);
     drawCard(rect);
     ui.DrawImage("obj/imported/krusty-krab-interior/Dollar2_diff.png",
         glm::vec4(rect.x + 12.0f * scale, rect.y + 12.0f * scale, 48.0f * scale, 24.0f * scale));
