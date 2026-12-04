@@ -21,7 +21,8 @@ public:
     bool CanFocus(const Player&) const override { return !attached && !onSpatula; }
     bool IsAttached() const { return attached; }
     bool IsOnGrill() const { return onGrill; }
-    void OnInteract(Player& player) override { if (!onGrill && !onSpatula && !attached) PickupObject::OnInteract(player); }
+    bool CanPrimaryInteract() const override { return !onGrill && !onSpatula && !attached; }
+    void OnInteract(Player& player) override { if (CanPrimaryInteract()) PickupObject::OnInteract(player); }
     void PlaceOnGrill(const glm::vec3& position) {
         onGrill = true;
         onSpatula = false;
@@ -40,6 +41,9 @@ public:
         if (onGrill && ingredient.AdvanceCooking(deltaTime)) UpdatePattyColor();
     }
     std::optional<CookState> GetCookState() const { return ingredient.GetCookState(); }
+    bool CanUseOn(const Player&, const InteractableObject& target) const override {
+        return dynamic_cast<const PlatePickup*>(&target) != nullptr;
+    }
     void UseOn(Player& player, InteractableObject* target) override {
         auto* plate = dynamic_cast<PlatePickup*>(target);
         if (!plate) return;
@@ -157,6 +161,7 @@ public:
         result->Upload(vertices, indices);
         return result;
     }
+    bool CanPrimaryInteract() const override { return static_cast<bool>(dispense); }
     void OnPrimaryInteract(Player&) override { if (dispense) dispense(type); }
     IngredientType GetType() const { return type; }
     void DrawPreview(ShaderManager& shaders) const {

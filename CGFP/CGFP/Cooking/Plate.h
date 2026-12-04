@@ -30,6 +30,10 @@ public:
         return bounds;
     }
 
+    bool CanUseOn(const Player&, const InteractableObject& target) const override {
+        const auto* selected = dynamic_cast<const TrayPickup*>(&target);
+        return selected && !selected->GetPlate();
+    }
     void UseOn(Player& player, InteractableObject* target) override {
         auto* selected = dynamic_cast<TrayPickup*>(target);
         if (!selected || !selected->SetPlate(this)) return;

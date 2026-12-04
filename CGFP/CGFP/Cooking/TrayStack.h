@@ -15,6 +15,7 @@ public:
         const glm::vec3 max = tray->GetBoundsMax() + glm::vec3(0.04f, (count - 1) * spacing + 0.03f, 0.04f);
         return Collider::FromLocalBounds(min, max, base);
     }
+    bool CanPrimaryInteract() const override { return static_cast<bool>(dispense); }
     void OnPrimaryInteract(Player&) override { if (dispense) dispense(); }
     const Model& GetModel() const { return *tray; }
     const glm::mat4& GetMatrix() const { return base; }
@@ -82,6 +83,10 @@ public:
     void OnObjectRemoving(const InteractableObject* object) override {
         if (cup == object) cup = nullptr;
         if (plate == object) plate = nullptr;
+    }
+    bool CanUseOn(const Player& player, const InteractableObject& target) const override {
+        const auto* surface = dynamic_cast<const TrayPlacementSurface*>(&target);
+        return surface && surface->CanFocus(player);
     }
     void UseOn(Player& player, InteractableObject* target) override {
         auto* surface = dynamic_cast<TrayPlacementSurface*>(target);

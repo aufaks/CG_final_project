@@ -62,6 +62,50 @@ private:
 };
 
 int main() {
+    // 조준점 안내는 현재 손 상태에서 실행할 수 있는 입력만 알려 준다.
+    {
+        using Hint = InteractionSystem::Hint;
+        Player player;
+        player.camera.position = glm::vec3(-1, 0, 0);
+        player.camera.yaw = 0.0f;
+        InteractionSystem interactions;
+        interactions.Add(std::make_unique<Door>(Collider(glm::vec3(-0.1f), glm::vec3(0.1f)),
+            glm::vec3(-1), glm::vec3(1), nullptr));
+        const auto hint = [&] {
+            interactions.Update(player, true, 1.5f);
+            return interactions.GetHint(player);
+        };
+        assert(hint() == Hint::InteractKey);
+        interactions.Clear(player);
+        assert(hint() == Hint::None);
+
+        interactions.Add(std::make_unique<TrayStack>(std::make_unique<Model>(), glm::mat4(1.0f), [] {}));
+        assert(hint() == Hint::LeftClick);
+        CupPickup cup(std::make_unique<Model>());
+        player.heldObject = &cup;
+        assert(hint() == Hint::None);
+
+        interactions.Clear(player);
+        auto tray = std::make_unique<TrayPickup>(std::make_unique<Model>());
+        auto* trayPtr = tray.get();
+        interactions.Add(std::move(tray));
+        assert(hint() == Hint::LeftClick);
+        assert(trayPtr->SetCup(&cup));
+        assert(hint() == Hint::None);
+
+        player.heldObject = nullptr;
+        interactions.Clear(player);
+        auto patty = std::make_unique<IngredientPickup>(IngredientType::Patty, std::make_unique<Model>());
+        patty->PlaceOnGrill(glm::vec3(0.0f));
+        interactions.Add(std::move(patty));
+        assert(hint() == Hint::None);
+        SpatulaPickup spatula(std::make_unique<Model>(), glm::mat4(1.0f));
+        player.heldObject = &spatula;
+        assert(hint() == Hint::LeftClick);
+        player.heldObject = nullptr;
+        interactions.Clear(player);
+    }
+
     // 영업 표지판은 안쪽에서 열고, 마감 시각에 자동으로 닫힌다.
     {
         DayManager day;

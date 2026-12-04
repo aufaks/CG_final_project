@@ -10,6 +10,7 @@ public:
          const glm::vec3& secondSide, const Mesh* outlineMesh);
 
     Collider GetWorldCollider() const override { return pickingBounds; }
+    bool UsesInteractKey() const override { return true; }
     void OnInteract(Player& player) override;
     const Mesh* GetOutlineMesh() const { return outlineMesh; }
 

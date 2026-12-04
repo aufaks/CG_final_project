@@ -19,6 +19,10 @@ public:
         if (!tray) return PickupObject::GetWorldCollider();
         return Collider::FromLocalBounds(GetModel().GetBoundsMin() - glm::vec3(0.01f), GetModel().GetBoundsMax() + glm::vec3(0.01f), GetMatrix());
     }
+    bool CanUseOn(const Player&, const InteractableObject& target) const override {
+        const auto* selected = dynamic_cast<const TrayPickup*>(&target);
+        return selected && !selected->GetCup();
+    }
     void UseOn(Player& player, InteractableObject* target) override {
         auto* selected = dynamic_cast<TrayPickup*>(target);
         if (!selected || !selected->SetCup(this)) return;

@@ -19,6 +19,7 @@ public:
     std::shared_ptr<const Model> GetSharedModel() const { return model; }
     virtual glm::mat4 GetMatrix() const { return matrix; }
 
+    virtual bool CanUseOn(const Player&, const InteractableObject&) const { return false; }
     virtual void Use(Player&) {} // 도구별 사용 동작은 파생 클래스에서 구현한다.
     virtual void UseOn(Player& player, InteractableObject*) { Use(player); }
     virtual void UpdateHeld(const Player& player) {

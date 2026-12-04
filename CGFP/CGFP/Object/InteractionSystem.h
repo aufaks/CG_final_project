@@ -31,7 +31,17 @@ public:
         objects.erase(std::remove_if(objects.begin(), objects.end(),
             [](const auto& object) { return object->IsDestroyed(); }), objects.end());
     }
+    enum class Hint { None, InteractKey, LeftClick };
+
     InteractableObject* Focused() const { return focused; }
+    Hint GetHint(const Player& player) const {
+        if (!focused || focused->IsDestroyed() || !focused->CanFocus(player)) return Hint::None;
+        if (focused->UsesInteractKey()) return Hint::InteractKey;
+        const auto* held = dynamic_cast<const PickupObject*>(player.heldObject);
+        const bool canClick = held ? (focused->CanReceiveItem(*held) || held->CanUseOn(player, *focused))
+            : !player.heldObject && focused->CanPrimaryInteract();
+        return canClick ? Hint::LeftClick : Hint::None;
+    }
     const std::vector<std::unique_ptr<InteractableObject>>& Objects() const { return objects; }
     void Update(Player& player, bool active, float distance, const std::vector<Collider>& walls = {}) {
         RemoveDestroyed(player);
@@ -78,7 +88,7 @@ public:
             RemoveDestroyed(player);
             return;
         }
-        if (focused && !focused->CanPickUp() && InputManager::GetKeyDown(GLFW_KEY_E)) focused->OnInteract(player);
+        if (focused && focused->UsesInteractKey() && InputManager::GetKeyDown(GLFW_KEY_E)) focused->OnInteract(player);
         if (InputManager::GetMouseButtonDown(GLFW_MOUSE_BUTTON_LEFT)) {
             if (held) {
                 if (!focused || !focused->ReceiveItem(player, *held)) held->UseOn(player, focused);

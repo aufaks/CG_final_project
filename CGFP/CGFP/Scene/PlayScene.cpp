@@ -840,6 +840,15 @@ void PlayScene::DrawCrosshair(int width, int height) {
                           innerLength, innerThickness), glm::vec4(1.0f));
     ui.DrawRect(glm::vec4(centerX - innerThickness * 0.5f, centerY - innerLength * 0.5f,
                           innerThickness, innerLength), glm::vec4(1.0f));
+    if (!paused && InputManager::IsCursorCaptured()) {
+        const auto hint = interactions.GetHint(player);
+        if (hint != InteractionSystem::Hint::None) {
+            const char* icon = hint == InteractionSystem::Hint::InteractKey
+                ? "ui/interaction_key_e.png" : "ui/interaction_left_click.png";
+            ui.DrawImage(icon, glm::vec4(centerX + 12.0f * scale, centerY - 34.0f * scale,
+                28.0f * scale, 28.0f * scale));
+        }
+    }
     ui.End();
 }
 

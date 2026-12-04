@@ -13,6 +13,7 @@ public:
     bool CanFocus(const Player& player) const override {
         return day.CanOpen() && player.camera.position.z > bounds.max.z;
     }
+    bool UsesInteractKey() const override { return true; }
     void OnInteract(Player& player) override {
         if (CanFocus(player)) day.Open();
     }

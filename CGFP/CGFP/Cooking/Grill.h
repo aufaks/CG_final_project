@@ -1,5 +1,6 @@
 #pragma once
 #include "Cooking/IngredientBox.h"
+#include <algorithm>
 #include <vector>
 
 class SpatulaPickup;
@@ -11,6 +12,14 @@ public:
         : bounds(bounds), positions(std::move(positions)), patties(this->positions.size(), nullptr) {}
     Collider GetWorldCollider() const override { return bounds; }
     bool CanFocus(const Player& player) const override;
+    bool HasFreeSlot() const {
+        return std::any_of(patties.begin(), patties.end(),
+            [](const IngredientPickup* patty) { return !patty || !patty->IsOnGrill(); });
+    }
+    bool CanReceiveItem(const PickupObject& item) const override {
+        const auto* ingredient = dynamic_cast<const IngredientPickup*>(&item);
+        return ingredient && ingredient->GetType() == IngredientType::Patty && HasFreeSlot();
+    }
     bool PlacePatty(IngredientPickup& patty) {
         // 이전에 꺼낸 패티의 오래된 슬롯 참조를 정리한다.
         for (auto& existing : patties) if (existing == &patty && !patty.IsOnGrill()) existing = nullptr;
@@ -42,6 +51,14 @@ class SpatulaPickup : public PickupObject {
 public:
     SpatulaPickup(std::unique_ptr<Model> model, const glm::mat4& matrix)
         : PickupObject(std::move(model), matrix) {}
+    bool CanUseOn(const Player&, const InteractableObject& target) const override {
+        if (!patty) {
+            const auto* selected = dynamic_cast<const IngredientPickup*>(&target);
+            return selected && selected->GetType() == IngredientType::Patty && selected->IsOnGrill();
+        }
+        const auto* grill = dynamic_cast<const Grill*>(&target);
+        return grill ? grill->HasFreeSlot() : dynamic_cast<const PlatePickup*>(&target) != nullptr;
+    }
     void UseOn(Player&, InteractableObject* target) override {
         if (!patty) {
             auto* selected = dynamic_cast<IngredientPickup*>(target);
