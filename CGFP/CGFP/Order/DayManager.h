@@ -14,6 +14,11 @@ public:
     bool IsOpen() const { return open; }
     bool IsFinished() const { return elapsedSeconds >= kShiftSeconds; }
 
+    bool IsClosingSoon() const {
+        constexpr int warningMinute = 19 * 60;
+        return IsOpen() && GetGameMinute() >= warningMinute;
+    }
+
     bool CanOpen() const { return !open && !IsFinished(); }
     void Open() {
         if (CanOpen()) open = true;

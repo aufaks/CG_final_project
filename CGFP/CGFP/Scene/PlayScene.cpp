@@ -8,6 +8,7 @@
 #include "Cooking/TrayStack.h"
 #include "Cooking/CupStack.h"
 #include "Cooking/Plate.h"
+#include "Cooking/SodaNozzle.h"
 #include "Object/Door.h"
 #include "Object/PickupObject.h"
 #include "Object/Ray.h"
@@ -33,6 +34,9 @@ const char* kTrayPath = "obj/imported/fast-food-tray/FastFoodTray.obj";
 const char* kPlatePath = "obj/props/plate/plate.obj";
 const char* kTrashBinPath = "obj/props/trash-bin/trash-bin.obj";
 const char* kCupPath = "obj/props/coke/coke-cup.obj";
+const char* CupAccessoryPath(CupAccessory type) {
+    return type == CupAccessory::Lid ? "obj/props/coke/cup-lid.obj" : "obj/props/coke/cup-straw.obj";
+}
 const char* kIngredientModels[] = {
     "BottomBun.obj", "Patty.obj", "Lettuce.obj", "Cheese.obj", "Pickle.obj",
     "Tomato.obj", "Onion.obj", "KetchupBottle.obj", "MustardBottle.obj", "TopBun.obj"
@@ -150,6 +154,7 @@ void PlayScene::Exit() {
     interactions.Clear(player);
     ingredientBoxMesh.reset();
     pendingIngredient.reset();
+    pendingCupAccessory.reset();
     pendingTray = false;
     pendingCup = false;
     pendingPlate = false;
@@ -157,6 +162,8 @@ void PlayScene::Exit() {
     squidward.Unload();
     squidwardLoaded = false;
     ui.Release();
+    sodaDispenser.reset();
+    drinkShelf.reset();
     map.reset();
 }
 
@@ -302,6 +309,25 @@ void PlayScene::LoadMap() {
         Collider(MapToWorld(kOfficeDoor.min), MapToWorld(kOfficeDoor.max)),
         MapToWorld(kOfficeDoor.first), MapToWorld(kOfficeDoor.second),
         map->GetKitchenOfficeDoorMesh()));
+    auto dispenserModel = std::make_unique<Model>();
+    if (dispenserModel->LoadObj("obj/props/soda-dispenser/soda-dispenser.obj")) {
+        sodaDispenserMatrix = glm::translate(mapMatrix, kSodaDispenserPosition) *
+            glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        const Collider bounds = Collider::FromLocalBounds(dispenserModel->GetBoundsMin(),
+            dispenserModel->GetBoundsMax(), sodaDispenserMatrix);
+        collisions.Add(bounds);
+        collisions.AddDropObstacle(bounds);
+        sodaDispenser = std::move(dispenserModel);
+
+        auto cola = std::make_shared<Model>();
+        if (cola->LoadObj("obj/props/coke/cola-surface.obj")) {
+            // 왼쪽 빨간 버튼부터 아래 받침대 사이의 컵을 대는 부분.
+            const Collider nozzle = Collider::FromLocalBounds(glm::vec3(-2.10f, 4.58f, 0.38f),
+                glm::vec3(-0.90f, 6.90f, 1.52f), sodaDispenserMatrix);
+            interactions.Add(std::make_unique<SodaNozzle>(nozzle, std::move(cola)));
+        }
+    }
+
     auto binModel = std::make_unique<Model>();
     if (binModel->LoadObj(kTrashBinPath)) {
         auto bin = std::make_unique<TrashBin>(std::move(binModel), glm::translate(mapMatrix, kTrashBinPosition));
@@ -317,6 +343,7 @@ void PlayScene::LoadMap() {
     SetupIngredientBoxes();
     SetupTrayStack();
     SetupCupStack();
+    SetupDrinkShelf();
     SetupPlateStack();
     // 그릴 본체와 조리 면의 위치는 집게리아 OBJ 원본 좌표를 사용한다.
     std::vector<glm::vec3> grillPositions;
@@ -470,6 +497,10 @@ void PlayScene::Update(float deltaTime) {
         DispenseCup();
         pendingCup = false;
     }
+    if (pendingCupAccessory) {
+        DispenseCupAccessory(*pendingCupAccessory);
+        pendingCupAccessory.reset();
+    }
     if (pendingPlate) {
         DispensePlate();
         pendingPlate = false;
@@ -501,6 +532,47 @@ void PlayScene::DispenseTray() {
     tray->OnInteract(player);
     tray->UpdateHeld(player);
     interactions.Add(std::move(tray));
+}
+
+void PlayScene::SetupDrinkShelf() {
+    auto shelf = std::make_unique<Model>();
+    if (!shelf->LoadObj("obj/props/drink-shelf/drink-shelf.obj")) return;
+
+    drinkShelfMatrix = glm::translate(mapMatrix, kDrinkShelfPosition) *
+        glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0, 1, 0)) *
+        glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 0.90f, 1.0f));
+    const Collider bounds = Collider::FromLocalBounds(shelf->GetBoundsMin(), shelf->GetBoundsMax(), drinkShelfMatrix);
+    collisions.Add(bounds);
+    collisions.AddDropObstacle(bounds);
+    drinkShelf = std::move(shelf);
+
+    for (const CupAccessory type : {CupAccessory::Lid, CupAccessory::Straw}) {
+        auto model = std::make_unique<Model>();
+        if (!model->LoadObj(CupAccessoryPath(type))) continue;
+
+        const bool isLid = type == CupAccessory::Lid;
+        const glm::vec4 shelfTop(isLid ? -1.2f : 1.6f, 4.36f, 0.25f, 1.0f);
+        glm::mat4 base = glm::translate(glm::mat4(1.0f), glm::vec3(drinkShelfMatrix * shelfTop));
+        if (!isLid) {
+            base = glm::translate(base, glm::vec3(0.0f, 0.007f, 0.0f));
+            base = glm::rotate(base, glm::radians(90.0f), glm::vec3(1, 0, 0));
+        }
+        interactions.Add(std::make_unique<TrayStack>(std::move(model), base,
+            [this, type] { pendingCupAccessory = type; }, isLid ? 5 : 4,
+            isLid ? 0.012f : 0.022f, isLid ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
+    }
+}
+
+void PlayScene::DispenseCupAccessory(CupAccessory type) {
+    if (player.heldObject) return;
+
+    auto model = std::make_unique<Model>();
+    if (!model->LoadObj(CupAccessoryPath(type))) return;
+
+    auto accessory = std::make_unique<CupAccessoryPickup>(type, std::move(model));
+    accessory->OnInteract(player);
+    accessory->UpdateHeld(player);
+    interactions.Add(std::move(accessory));
 }
 
 void PlayScene::SetupCupStack() {
@@ -626,6 +698,8 @@ void PlayScene::Render() {
             sign->GetModel().Draw(shaders, sign->GetMatrix(), camera.position);
     }
     map->Draw(shaders, mapMatrix, camera.position);
+    if (sodaDispenser) sodaDispenser->Draw(shaders, sodaDispenserMatrix, camera.position);
+    if (drinkShelf) drinkShelf->Draw(shaders, drinkShelfMatrix, camera.position);
     const bool holdingSpatula = spatulaPickup && player.heldObject == spatulaPickup;
     const Model* spatula = spatulaPickup ? &spatulaPickup->GetModel() : nullptr;
     const glm::mat4 spatulaMatrix = spatulaPickup ? spatulaPickup->GetMatrix() : glm::mat4(1.0f);
@@ -645,7 +719,7 @@ void PlayScene::Render() {
             if (ingredient && (ingredient->IsAttached() || ingredient->IsOnSpatula())) continue;
             if (pickup == spatulaPickup || pickup == player.heldObject ||
                 (player.heldObject && pickup->GetSupport() == player.heldObject)) continue;
-            pickup->GetModel().Draw(shaders, pickup->GetMatrix(), camera.position);
+            pickup->DrawModel(shaders, pickup->GetMatrix(), camera.position);
             if (const auto* plate = dynamic_cast<PlatePickup*>(pickup))
                 plate->DrawContents(shaders, plate->GetMatrix(), camera.position);
         }
@@ -654,7 +728,7 @@ void PlayScene::Render() {
     const auto drawTrayContents = [&](const TrayPickup& tray, const glm::mat4& matrix, float opacity) {
         const glm::mat4 transform = matrix * glm::inverse(tray.GetMatrix());
         if (const auto* cup = tray.GetCup())
-            cup->GetModel().Draw(shaders, transform * cup->GetMatrix(), camera.position, opacity);
+            cup->DrawModel(shaders, transform * cup->GetMatrix(), camera.position, opacity);
         if (const auto* plate = dynamic_cast<const PlatePickup*>(tray.GetPlate())) {
             const glm::mat4 plateMatrix = transform * plate->GetMatrix();
             plate->GetModel().Draw(shaders, plateMatrix, camera.position, opacity);
@@ -686,22 +760,25 @@ void PlayScene::Render() {
     const auto* focusedStack = dynamic_cast<TrayStack*>(focusedObject);
     const auto* focusedBin = dynamic_cast<TrashBin*>(focusedObject);
     const auto* focusedSign = dynamic_cast<ShopSign*>(focusedObject);
+    const auto* focusedNozzle = dynamic_cast<SodaNozzle*>(focusedObject);
+    const bool outlineNozzle = focusedNozzle && sodaDispenser && focusedNozzle->CanFocus(player);
     const Mesh* outlineMesh = focusedDoor ? focusedDoor->GetOutlineMesh() : (focusedBox ? focusedBox->mesh : nullptr);
     const Model* outlineModel = focusedPickup ? &focusedPickup->GetModel() :
         (focusedStack ? &focusedStack->GetModel() : (focusedBin ? &focusedBin->GetModel() :
-            (focusedSign ? &focusedSign->GetModel() : nullptr)));
+            (focusedSign ? &focusedSign->GetModel() : (outlineNozzle ? sodaDispenser.get() : nullptr))));
     if (outlineMesh || outlineModel) {
         shaders.Use("outline");
         shaders.SetMat4("uProjection", projection);
         shaders.SetMat4("uView", view);
         const glm::mat4 outlinedMatrix = focusedPickup ? focusedPickup->GetMatrix() :
             (focusedStack ? focusedStack->GetMatrix() : (focusedBin ? focusedBin->GetMatrix() :
-                (focusedSign ? focusedSign->GetMatrix() : (focusedBox ? focusedBox->transform.GetMatrix() : mapMatrix))));
+                (focusedSign ? focusedSign->GetMatrix() : (focusedBox ? focusedBox->transform.GetMatrix() :
+                    (outlineNozzle ? sodaDispenserMatrix : mapMatrix)))));
 
         const auto drawOutlineGeometry = [&](const glm::mat4& matrix) {
             shaders.SetMat4("uModel", matrix);
             if (focusedStack) focusedStack->DrawGeometry(shaders, matrix);
-            else if (outlineModel) outlineModel->DrawGeometry();
+            else if (outlineModel) outlineModel->DrawGeometry(outlineNozzle ? "ColaNozzle" : "");
             else outlineMesh->Draw();
             if (const auto* plate = dynamic_cast<const PlatePickup*>(focusedPickup))
                 plate->DrawContentsGeometry(shaders, matrix);
@@ -725,9 +802,15 @@ void PlayScene::Render() {
         glStencilMask(0x00);
         const glm::vec3 boundsMin = outlineModel ? outlineModel->GetBoundsMin() : outlineMesh->GetBoundsMin();
         const glm::vec3 boundsMax = outlineModel ? outlineModel->GetBoundsMax() : outlineMesh->GetBoundsMax();
-        const glm::vec3 center = (boundsMin + boundsMax) * 0.5f;
+        glm::vec3 center = (boundsMin + boundsMax) * 0.5f;
+        if (outlineNozzle) {
+            const Collider nozzleBounds = focusedNozzle->GetWorldCollider();
+            const glm::vec3 worldCenter = (nozzleBounds.min + nozzleBounds.max) * 0.5f;
+            center = glm::vec3(glm::inverse(outlinedMatrix) * glm::vec4(worldCenter, 1.0f));
+        }
+        const glm::vec3 outlineScale = outlineNozzle ? glm::vec3(1.14f, 1.09f, 1.10f) : glm::vec3(1.08f, 1.05f, 1.08f);
         const glm::mat4 expanded = outlinedMatrix * glm::translate(glm::mat4(1.0f), center) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(1.08f, 1.05f, 1.08f)) *
+            glm::scale(glm::mat4(1.0f), outlineScale) *
             glm::translate(glm::mat4(1.0f), -center);
         drawOutlineGeometry(expanded);
 
@@ -741,7 +824,7 @@ void PlayScene::Render() {
         // 월드 깊이와 분리해 벽 가까이에서도 1인칭 도구가 가려지지 않게 한다.
         glClear(GL_DEPTH_BUFFER_BIT);
         useShader("map");
-        held->GetModel().Draw(shaders, held->GetMatrix(), camera.position);
+        held->DrawModel(shaders, held->GetMatrix(), camera.position);
         if (const auto* tool = dynamic_cast<SpatulaPickup*>(held)) {
             if (const auto* patty = tool->GetPatty())
                 patty->GetModel().Draw(shaders, tool->PattyMatrix(), camera.position);
@@ -878,6 +961,13 @@ void PlayScene::DrawShiftHud(int width, int height) {
     ui.DrawHudText(dayText, dayRect.x + 14.0f * scale, dayRect.y + 6.0f * scale, clockGlyphScale, ink);
     drawCard(clockRect);
     ui.DrawHudText(dayManager.GetClockText(), clockRect.x + 14.0f * scale, clockRect.y + 6.0f * scale, clockGlyphScale, ink);
+    if (dayManager.IsClosingSoon()) {
+        const glm::vec4 badge(right + 4.0f * scale, clockRect.y + 5.0f * scale, 18.0f * scale, 24.0f * scale);
+        ui.DrawImage(kTicketCardPath, badge, glm::vec4(1.0f, 0.91f, 0.87f, 1.0f));
+        const glm::vec4 red(0.78f, 0.09f, 0.13f, 1.0f);
+        ui.DrawRect(glm::vec4(badge.x + 7.0f * scale, badge.y + 4.0f * scale, 4.0f * scale, 10.0f * scale), red);
+        ui.DrawRect(glm::vec4(badge.x + 7.0f * scale, badge.y + 16.0f * scale, 4.0f * scale, 4.0f * scale), red);
+    }
     drawCard(rect);
     ui.DrawImage("obj/imported/krusty-krab-interior/Dollar2_diff.png",
         glm::vec4(rect.x + 12.0f * scale, rect.y + 12.0f * scale, 48.0f * scale, 24.0f * scale));

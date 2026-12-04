@@ -7,12 +7,15 @@
 class TrayStack : public InteractableObject {
 public:
     TrayStack(std::unique_ptr<Model> tray, const glm::mat4& base, std::function<void()> dispense,
-              int count = 4, float spacing = 0.051f)
-        : tray(std::move(tray)), base(base), dispense(std::move(dispense)), count(count), spacing(spacing) {}
+              int count = 4, float spacing = 0.051f, glm::vec3 stackDirection = glm::vec3(0, 1, 0))
+        : tray(std::move(tray)), base(base), dispense(std::move(dispense)), count(count),
+          layerStep(stackDirection * spacing) {}
 
     Collider GetWorldCollider() const override {
-        const glm::vec3 min = tray->GetBoundsMin() - glm::vec3(0.04f, 0.03f, 0.04f);
-        const glm::vec3 max = tray->GetBoundsMax() + glm::vec3(0.04f, (count - 1) * spacing + 0.03f, 0.04f);
+        const glm::vec3 end = static_cast<float>(count - 1) * layerStep;
+        const glm::vec3 padding(0.04f, 0.03f, 0.04f);
+        const glm::vec3 min = tray->GetBoundsMin() + glm::min(end, glm::vec3(0.0f)) - padding;
+        const glm::vec3 max = tray->GetBoundsMax() + glm::max(end, glm::vec3(0.0f)) + padding;
         return Collider::FromLocalBounds(min, max, base);
     }
     bool CanPrimaryInteract() const override { return static_cast<bool>(dispense); }
@@ -25,17 +28,17 @@ public:
     }
     void DrawGeometry(ShaderManager& shaders, const glm::mat4& transform) const {
         for (int i = 0; i < count; ++i) {
-            shaders.SetMat4("uModel", transform * glm::translate(glm::mat4(1.0f), glm::vec3(0, i * spacing, 0)));
+            shaders.SetMat4("uModel", transform * glm::translate(glm::mat4(1.0f), static_cast<float>(i) * layerStep));
             tray->DrawGeometry();
         }
     }
 private:
-    glm::mat4 Layer(int i) const { return base * glm::translate(glm::mat4(1.0f), glm::vec3(0, i * spacing, 0)); }
+    glm::mat4 Layer(int i) const { return base * glm::translate(glm::mat4(1.0f), static_cast<float>(i) * layerStep); }
     std::unique_ptr<Model> tray;
     glm::mat4 base{1.0f};
     std::function<void()> dispense;
     int count;
-    float spacing;
+    glm::vec3 layerStep;
 };
 
 class TrayPickup;

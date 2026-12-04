@@ -326,6 +326,9 @@ void Model::Draw(ShaderManager& shaders, const glm::mat4& modelMatrix, const glm
     glDisable(GL_BLEND);
 }
 
-void Model::DrawGeometry() const {
-    for (const Part& part : parts) part.mesh->Draw();
+void Model::DrawGeometry(std::string_view materialPrefix) const {
+    for (const Part& part : parts) {
+        if (materialPrefix.empty() || part.materialName.compare(0, materialPrefix.size(), materialPrefix) == 0)
+            part.mesh->Draw();
+    }
 }

@@ -1,6 +1,7 @@
 #include "Object/InteractionSystem.h"
 #include "Cooking/Grill.h"
 #include "Cooking/CupStack.h"
+#include "Cooking/SodaNozzle.h"
 #include "Cooking/Plate.h"
 #include "Object/Door.h"
 #include "Object/TrashBin.h"
@@ -21,6 +22,7 @@ Collider Object::GetWorldCollider() const { return {}; }
 Mesh::~Mesh() = default;
 SkinnedModel::~SkinnedModel() = default;
 bool Model::LoadObj(const std::string&, bool) { return false; }
+void Model::Draw(ShaderManager&, const glm::mat4&, const glm::vec3&, float) const {}
 
 namespace {
 bool leftClick = false;
@@ -62,6 +64,51 @@ private:
 };
 
 int main() {
+    // 빈 컵에만 콜라를 담을 수 있고 컵을 버리거나 내려놓기 전까지 손에 남는다.
+    {
+        using Hint = InteractionSystem::Hint;
+        Player player;
+        player.camera.position = glm::vec3(-1, 0, 0);
+        player.camera.yaw = 0.0f;
+        InteractionSystem interactions;
+        interactions.Add(std::make_unique<SodaNozzle>(Collider(glm::vec3(-0.1f), glm::vec3(0.1f)),
+            std::make_shared<Model>()));
+
+        interactions.Update(player, true, 1.5f);
+        assert(interactions.GetHint(player) == Hint::None);
+        CupPickup cup(std::make_unique<Model>());
+        cup.OnInteract(player);
+        interactions.Update(player, true, 1.5f);
+        assert(interactions.GetHint(player) == Hint::LeftClick && !cup.HasCola());
+
+        leftClick = true;
+        interactions.Update(player, true, 1.5f);
+        leftClick = false;
+        assert(cup.HasCola() && player.heldObject == &cup);
+        assert(interactions.GetHint(player) == Hint::None);
+
+        TrayPickup tray(std::make_unique<Model>());
+        auto lid = std::make_unique<CupAccessoryPickup>(CupAccessory::Lid, std::make_unique<Model>());
+        auto straw = std::make_unique<CupAccessoryPickup>(CupAccessory::Straw, std::make_unique<Model>());
+        assert(!cup.CanReceiveItem(*lid));
+        cup.UseOn(player, &tray);
+        assert(cup.HasCola() && tray.GetCup() == &cup && player.heldObject == nullptr);
+        assert(!cup.IsDrinkComplete() && !cup.CanReceiveItem(*straw));
+
+        lid->OnInteract(player);
+        assert(cup.CanFocus(player) && cup.CanReceiveItem(*lid));
+        assert(cup.ReceiveItem(player, *lid) && lid->IsDestroyed() && !player.heldObject);
+        assert(!cup.IsDrinkComplete() && cup.CanReceiveItem(*straw));
+
+        straw->OnInteract(player);
+        assert(cup.CanFocus(player) && cup.ReceiveItem(player, *straw));
+        assert(straw->IsDestroyed() && !player.heldObject && cup.IsDrinkComplete());
+        assert(!cup.CanReceiveItem(*lid) && !cup.CanReceiveItem(*straw));
+
+        cup.OnInteract(player);
+        assert(player.heldObject == &cup && !tray.GetCup() && cup.IsDrinkComplete());
+    }
+
     // 조준점 안내는 현재 손 상태에서 실행할 수 있는 입력만 알려 준다.
     {
         using Hint = InteractionSystem::Hint;

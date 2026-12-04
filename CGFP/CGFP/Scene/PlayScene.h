@@ -20,6 +20,7 @@
 
 class Ray;
 class PickupObject;
+enum class CupAccessory;
 
 class PlayScene : public Scene {
 public:
@@ -40,10 +41,12 @@ private:
     void SetupIngredientBoxes();
     void SetupTrayStack();
     void SetupCupStack();
+    void SetupDrinkShelf();
     void SetupPlateStack();
     void SetupCollisions();
     void DispenseTray();
     void DispenseCup();
+    void DispenseCupAccessory(CupAccessory type);
     void DispensePlate();
     void DispenseIngredient(IngredientType type);
     glm::vec3 MapToWorld(const glm::vec3& objPosition) const; // 맵 OBJ 좌표 → 월드 좌표
@@ -60,6 +63,10 @@ private:
     bool captureSaveThisFrame = false;
 
     std::unique_ptr<Model> map;
+    std::unique_ptr<Model> sodaDispenser;
+    glm::mat4 sodaDispenserMatrix{1.0f};
+    std::unique_ptr<Model> drinkShelf;
+    glm::mat4 drinkShelfMatrix{1.0f};
     std::unique_ptr<Mesh> ingredientBoxMesh;
     glm::mat4 mapMatrix{ 1.0f };
     glm::vec3 mapCenter{ 0.0f };
@@ -81,6 +88,7 @@ private:
     std::optional<IngredientType> pendingIngredient;
     bool pendingTray = false;
     bool pendingCup = false;
+    std::optional<CupAccessory> pendingCupAccessory;
     bool pendingPlate = false;
     bool squidwardLoaded = false;
     bool customersLoaded = false;

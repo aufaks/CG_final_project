@@ -18,6 +18,10 @@ public:
     Model& GetModel() { return *model; }
     std::shared_ptr<const Model> GetSharedModel() const { return model; }
     virtual glm::mat4 GetMatrix() const { return matrix; }
+    virtual void DrawModel(ShaderManager& shaders, const glm::mat4& transform,
+                           const glm::vec3& camera, float opacity = 1.0f) const {
+        model->Draw(shaders, transform, camera, opacity);
+    }
 
     virtual bool CanUseOn(const Player&, const InteractableObject&) const { return false; }
     virtual void Use(Player&) {} // 도구별 사용 동작은 파생 클래스에서 구현한다.

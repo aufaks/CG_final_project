@@ -1,0 +1,8 @@
+newmtl WoodTop
+Kd 0.62 0.43 0.23
+
+newmtl WoodTrim
+Kd 0.92 0.72 0.42
+
+newmtl TealPost
+Kd 0.16 0.53 0.54
