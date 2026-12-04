@@ -8,6 +8,8 @@ namespace KrustyKrabLayout {
 inline constexpr const char* kMapPath = "obj/imported/krusty-krab-interior/Krusty_Krab_Interior.obj";
 inline constexpr float kMapDisplayScale = 600.0f;
 inline constexpr float kFloorY = -125.5f;
+// 바닥 메시의 윗면은 구역별로 -125.459~-125.451이다. 얇은 물건이 묻히지 않게 약간 띄운다.
+inline constexpr float kDropFloorY = -125.44f;
 // 실내 조명 범위. 홀·주방·사장실은 본관 범위를, 뒤쪽 창고는 별도 범위를 사용한다.
 inline const glm::vec3 kMainInteriorMin(-2622.4f, -126.0f, 2553.5f);
 inline const glm::vec3 kMainInteriorMax(-2531.0f, -109.9f, 2630.1f);
@@ -35,6 +37,7 @@ inline constexpr float kGrillZ[] = { 2602.7f, 2604.1f };
 inline constexpr float kGrillY = -121.87f;
 inline const glm::vec3 kWorktopMin(-2584.77f,-125.47f,2601.39f), kWorktopMax(-2580.88f,-122.70f,2604.12f);
 inline const glm::vec3 kWorktopCenter(-2582.825f,-122.712f,2602.755f);
+inline const glm::vec3 kPrettyBurgerMakerPosition(-2565.85f, kFloorY, 2603.40f);
 inline const glm::vec3 kDrinkShelfPosition(-2595.55f, kFloorY, 2612.7f);
 inline const glm::vec3 kSodaDispenserPosition(-2595.55f, kFloorY, 2618.4f);
 inline const glm::vec3 kTrashBinPosition(-2595.25f, kFloorY, 2603.2f);

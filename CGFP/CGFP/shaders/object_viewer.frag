@@ -13,6 +13,8 @@ uniform bool uUseTexture;
 uniform bool uUnlit; // 조명 없이 텍스처·색 그대로 (빌보드 아이콘). 쓴 뒤 false로 되돌린다
 uniform float uFillTop; // uUnlit일 때만: 텍스처 세로 좌표가 이보다 위인 픽셀은 버린다 (1 = 다 그림). 남은 시간 표시용
 
+uniform bool uUsePrettyBurgerTint;
+uniform vec3 uPrettyBurgerTint;
 uniform float uOutdoorNightBlend;
 uniform vec3 uMainInteriorMin;
 uniform vec3 uMainInteriorMax;
@@ -52,5 +54,10 @@ void main()
         !insideRoom(uStorageInteriorMin, uStorageInteriorMax)) {
         illumination *= mix(vec3(1.0), vec3(0.24, 0.34, 0.48), uOutdoorNightBlend);
     }
-    FragColor = vec4(uColor * albedo.rgb * illumination, albedo.a * uOpacity);
+    vec3 surfaceColor = uColor * albedo.rgb;
+    if (uUsePrettyBurgerTint) {
+        float textureLight = dot(surfaceColor, vec3(0.2126, 0.7152, 0.0722));
+        surfaceColor = uPrettyBurgerTint * mix(0.52, 1.0, textureLight);
+    }
+    FragColor = vec4(surfaceColor * illumination, albedo.a * uOpacity);
 }

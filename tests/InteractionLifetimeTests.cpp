@@ -3,6 +3,7 @@
 #include "Cooking/CupStack.h"
 #include "Cooking/SodaNozzle.h"
 #include "Cooking/Plate.h"
+#include "Cooking/PrettyBurgerMaker.h"
 #include "Object/Door.h"
 #include "Object/TrashBin.h"
 #include "Object/ShopSign.h"
@@ -64,6 +65,42 @@ private:
 };
 
 int main() {
+    // 이쁜이 버거로 바꿔도 접시와 재료를 유지하고 매번 새 색을 고른다.
+    {
+        Player player;
+        player.camera.position = glm::vec3(-1, 0, 0);
+        player.camera.yaw = 0.0f;
+        InteractionSystem interactions;
+        interactions.Add(std::make_unique<PrettyBurgerMaker>(std::make_unique<Model>(), glm::mat4(1.0f)));
+
+        PlatePickup plate(std::make_unique<Model>());
+        plate.OnInteract(player);
+        interactions.Update(player, true, 1.5f);
+        assert(interactions.GetHint(player) == InteractionSystem::Hint::None);
+        assert(!plate.RecolorBurger());
+
+        const auto model = std::make_shared<Model>();
+        plate.AddIngredient(model, Ingredient(IngredientType::Bottom_Bun));
+        Ingredient patty(IngredientType::Patty);
+        patty.AdvanceCooking(Ingredient::kCookedSeconds);
+        plate.AddIngredient(model, patty);
+        assert(!plate.HasBurger());
+        plate.AddIngredient(model, Ingredient(IngredientType::Top_Bun));
+        assert(plate.HasBurger() && !plate.GetPrettyColor());
+        interactions.Update(player, true, 1.5f);
+        assert(interactions.GetHint(player) == InteractionSystem::Hint::LeftClick);
+
+        leftClick = true;
+        interactions.Update(player, true, 1.5f);
+        const auto firstColor = plate.GetPrettyColor();
+        assert(firstColor && player.heldObject == &plate);
+        interactions.Update(player, true, 1.5f);
+        leftClick = false;
+        assert(plate.GetPrettyColor() && plate.GetPrettyColor() != firstColor);
+        const auto& ingredients = plate.GetBurgerData().GetIngredients();
+        assert(ingredients.size() == 3 && ingredients[1].cookState == CookState::Cooked);
+    }
+
     // 빈 컵에만 콜라를 담을 수 있고 컵을 버리거나 내려놓기 전까지 손에 남는다.
     {
         using Hint = InteractionSystem::Hint;

@@ -1,6 +1,8 @@
 #pragma once
 #include "Cooking/BurgerData.h"
 #include "Cooking/TrayStack.h"
+#include <algorithm>
+#include <array>
 #include <random>
 
 class PlatePickup : public PickupObject {
@@ -59,6 +61,30 @@ public:
 
     void UpdateHeld(const Player& player) override { UpdateHeldFlatItem(player); }
     const BurgerData& GetBurgerData() const { return burger; }
+    bool HasBurger() const {
+        const auto& ingredients = burger.GetIngredients();
+        const auto has = [&](IngredientType type) {
+            return std::any_of(ingredients.begin(), ingredients.end(),
+                [type](const BurgerIngredient& ingredient) { return ingredient.type == type; });
+        };
+        return has(IngredientType::Bottom_Bun) && has(IngredientType::Patty) && has(IngredientType::Top_Bun);
+    }
+
+    std::optional<glm::vec3> GetPrettyColor() const {
+        if (!prettyColor) return std::nullopt;
+        return kPrettyColors[*prettyColor];
+    }
+
+    bool RecolorBurger() {
+        if (!HasBurger()) return false;
+
+        static std::mt19937 random{std::random_device{}()};
+        const std::size_t choices = kPrettyColors.size() - (prettyColor ? 1 : 0);
+        std::size_t next = std::uniform_int_distribution<std::size_t>(0, choices - 1)(random);
+        if (prettyColor && next >= *prettyColor) ++next;
+        prettyColor = next;
+        return true;
+    }
 
     void AddIngredient(std::shared_ptr<const Model> model, const Ingredient& ingredient) {
         AddLayer(std::move(model), ingredient);
@@ -75,8 +101,14 @@ public:
         return true;
     }
     void DrawContents(ShaderManager& shaders, const glm::mat4& matrix, const glm::vec3& camera, float opacity = 1.0f) const {
+        const auto tint = GetPrettyColor();
+        if (tint) {
+            shaders.SetVec3("uPrettyBurgerTint", *tint);
+            shaders.SetBool("uUsePrettyBurgerTint", true);
+        }
         for (const auto& layer : layers)
             layer.model->Draw(shaders, matrix * layer.localMatrix, camera, opacity);
+        if (tint) shaders.SetBool("uUsePrettyBurgerTint", false);
     }
     void DrawContentsGeometry(ShaderManager& shaders, const glm::mat4& matrix) const {
         for (const auto& layer : layers) {
@@ -129,6 +161,11 @@ private:
         burger.AddIngredient(ingredient);
     }
     std::vector<Layer> layers;
+    inline static const std::array<glm::vec3, 6> kPrettyColors{{
+        {1.0f, 0.31f, 0.56f}, {1.0f, 0.53f, 0.18f}, {0.99f, 0.87f, 0.23f},
+        {0.35f, 0.91f, 0.40f}, {0.22f, 0.77f, 0.98f}, {0.65f, 0.40f, 0.98f}
+    }};
+    std::optional<std::size_t> prettyColor;
     BurgerData burger;
     TrayPickup* tray = nullptr;
     float stackTop = 0.010f; // 접시 중앙 높이

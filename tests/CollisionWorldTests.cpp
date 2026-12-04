@@ -25,6 +25,16 @@ int main() {
     const Collider belowTop(glm::vec3(0.2f, 0.1f, 0.2f), glm::vec3(0.8f, 0.3f, 0.8f));
     assert(world.LandingHeight(above, belowTop, 0.0f) == 0.5f);
     assert(world.LandingHeight(belowTop, belowTop, 0.0f) == 0.0f);
+    // 주방 바닥이 발 위치 기준보다 높아도, 이미 바닥에 걸친 얇은 물건까지 올려 준다.
+    CollisionWorld kitchen;
+    kitchen.SetDropFloorHeight(0.01f);
+    const Collider thinItem(glm::vec3(0.0f), glm::vec3(0.15f, 0.006f, 0.15f));
+    assert(kitchen.LandingHeight(thinItem, thinItem, 0.0f) == 0.01f);
+    kitchen.AddSupport(Collider(glm::vec3(0), glm::vec3(1, 0.5f, 1)));
+    assert(kitchen.LandingHeight(above, belowTop, 0.0f) == 0.5f);
+    kitchen.Clear();
+    assert(kitchen.LandingHeight(thinItem, thinItem, 0.0f) == 0.0f);
+
     world.AddDropObstacle(Collider(glm::vec3(0, 0, 0), glm::vec3(0.1f, 2, 2)));
     // 놓는 위치가 벽 안이나 반대편이어도 플레이어 쪽에서 시작한다.
     const glm::vec3 anchor(-0.5f, 1, 1);

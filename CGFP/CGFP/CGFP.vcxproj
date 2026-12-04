@@ -216,6 +216,7 @@
     <ClInclude Include="Cooking\CupStack.h" />
     <ClInclude Include="Cooking\SodaNozzle.h" />
     <ClInclude Include="Cooking\Plate.h" />
+    <ClInclude Include="Cooking\PrettyBurgerMaker.h" />
     <ClInclude Include="Cooking\Seat.h" />
     <ClInclude Include="Order\CustomerManager.h" />
     <ClInclude Include="Order\DayManager.h" />

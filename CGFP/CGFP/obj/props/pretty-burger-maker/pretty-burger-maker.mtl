@@ -1,0 +1,19 @@
+newmtl Dark
+Kd 0.12 0.09 0.19
+newmtl Berry
+Kd 0.73 0.23 0.47
+newmtl Purple
+Kd 0.36 0.22 0.62
+newmtl Cream
+Kd 0.98 0.83 0.58
+newmtl Steel
+Kd 0.68 0.66 0.80
+newmtl Mint
+Kd 0.33 0.86 0.61
+newmtl Coral
+Kd 0.97 0.42 0.46
+newmtl Gold
+Kd 0.99 0.75 0.22
+newmtl Marquee
+Kd 1 1 1
+map_Kd pretty-face.png

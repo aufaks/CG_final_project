@@ -8,6 +8,7 @@
 #include "Cooking/TrayStack.h"
 #include "Cooking/CupStack.h"
 #include "Cooking/Plate.h"
+#include "Cooking/PrettyBurgerMaker.h"
 #include "Cooking/SodaNozzle.h"
 #include "Object/Door.h"
 #include "Object/PickupObject.h"
@@ -328,6 +329,15 @@ void PlayScene::LoadMap() {
         }
     }
 
+    auto prettyBurgerModel = std::make_unique<Model>();
+    if (prettyBurgerModel->LoadObj("obj/props/pretty-burger-maker/pretty-burger-maker.obj")) {
+        auto maker = std::make_unique<PrettyBurgerMaker>(
+            std::move(prettyBurgerModel), glm::translate(mapMatrix, kPrettyBurgerMakerPosition));
+        collisions.Add(maker->GetWorldCollider());
+        collisions.AddDropObstacle(maker->GetWorldCollider());
+        interactions.Add(std::move(maker));
+    }
+
     auto binModel = std::make_unique<Model>();
     if (binModel->LoadObj(kTrashBinPath)) {
         auto bin = std::make_unique<TrashBin>(std::move(binModel), glm::translate(mapMatrix, kTrashBinPosition));
@@ -363,6 +373,7 @@ void PlayScene::LoadMap() {
 
 void PlayScene::SetupCollisions() {
     collisions.Clear();
+    collisions.SetDropFloorHeight(MapToWorld(glm::vec3(0.0f, kDropFloorY, 0.0f)).y);
     pickingWalls.clear();
     const auto addRect = [&](float minX, float minZ, float maxX, float maxZ) {
         collisions.Add(Collider(MapToWorld(glm::vec3(minX, kFloorY - 1.0f, minZ)),
@@ -710,6 +721,8 @@ void PlayScene::Render() {
             shaders.SetFloat("uOpacity", 1.0f);
             box->Render(shaders);
             box->DrawPreview(shaders);
+        } else if (const auto* maker = dynamic_cast<PrettyBurgerMaker*>(object.get())) {
+            maker->GetModel().Draw(shaders, maker->GetMatrix(), camera.position);
         } else if (const auto* bin = dynamic_cast<TrashBin*>(object.get())) {
             bin->GetModel().Draw(shaders, bin->GetMatrix(), camera.position);
         } else if (auto* stack = dynamic_cast<TrayStack*>(object.get())) {
@@ -761,16 +774,19 @@ void PlayScene::Render() {
     const auto* focusedBin = dynamic_cast<TrashBin*>(focusedObject);
     const auto* focusedSign = dynamic_cast<ShopSign*>(focusedObject);
     const auto* focusedNozzle = dynamic_cast<SodaNozzle*>(focusedObject);
+    const auto* focusedMaker = dynamic_cast<PrettyBurgerMaker*>(focusedObject);
     const bool outlineNozzle = focusedNozzle && sodaDispenser && focusedNozzle->CanFocus(player);
     const Mesh* outlineMesh = focusedDoor ? focusedDoor->GetOutlineMesh() : (focusedBox ? focusedBox->mesh : nullptr);
-    const Model* outlineModel = focusedPickup ? &focusedPickup->GetModel() :
+    const Model* outlineModel = focusedMaker ? &focusedMaker->GetModel() :
+        focusedPickup ? &focusedPickup->GetModel() :
         (focusedStack ? &focusedStack->GetModel() : (focusedBin ? &focusedBin->GetModel() :
             (focusedSign ? &focusedSign->GetModel() : (outlineNozzle ? sodaDispenser.get() : nullptr))));
     if (outlineMesh || outlineModel) {
         shaders.Use("outline");
         shaders.SetMat4("uProjection", projection);
         shaders.SetMat4("uView", view);
-        const glm::mat4 outlinedMatrix = focusedPickup ? focusedPickup->GetMatrix() :
+        const glm::mat4 outlinedMatrix = focusedMaker ? focusedMaker->GetMatrix() :
+            focusedPickup ? focusedPickup->GetMatrix() :
             (focusedStack ? focusedStack->GetMatrix() : (focusedBin ? focusedBin->GetMatrix() :
                 (focusedSign ? focusedSign->GetMatrix() : (focusedBox ? focusedBox->transform.GetMatrix() :
                     (outlineNozzle ? sodaDispenserMatrix : mapMatrix)))));
