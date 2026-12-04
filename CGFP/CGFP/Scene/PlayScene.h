@@ -63,6 +63,7 @@ private:
     glm::vec3 mapCenter{ 0.0f };
     float mapScale = 1.0f;
     CollisionWorld collisions;
+    std::vector<Collider> pickingWalls;
     Player player;
     Squidward squidward;
     OrderManager orderManager;

@@ -24,10 +24,11 @@ bool Model::LoadObj(const std::string&, bool) { return false; }
 namespace {
 bool leftClick = false;
 bool dropKey = false;
+bool interactKey = false;
 }
 
 bool InputManager::GetMouseButtonDown(int button) { return button == GLFW_MOUSE_BUTTON_LEFT && leftClick; }
-bool InputManager::GetKeyDown(int key) { return key == GLFW_KEY_Q && dropKey; }
+bool InputManager::GetKeyDown(int key) { return (key == GLFW_KEY_Q && dropKey) || (key == GLFW_KEY_E && interactKey); }
 
 class TestTray : public TrayPickup {
 public:
@@ -60,6 +61,87 @@ private:
 };
 
 int main() {
+    // 벽 뒤의 오브젝트와 트레이 내용물은 선택할 수 없고 벽 앞의 대상은 집을 수 있다.
+    {
+        Player player;
+        player.camera.position = glm::vec3(0.0f);
+        player.camera.yaw = 0.0f;
+        InteractionSystem interactions;
+
+        const std::vector<Collider> walls{Collider(glm::vec3(0.6f, -0.5f, -0.5f),
+            glm::vec3(0.7f, 0.5f, 0.5f))};
+        const auto position = [](float x, float y = 0.0f) {
+            return glm::translate(glm::mat4(1.0f), glm::vec3(x, y, 0.0f));
+        };
+        auto hidden = std::make_unique<PickupObject>(std::make_unique<Model>(), position(1.0f));
+        auto* hiddenPtr = hidden.get();
+        interactions.Add(std::move(hidden));
+        leftClick = true;
+        interactions.Update(player, true, 1.5f, walls);
+        assert(interactions.Focused() == nullptr && player.heldObject == nullptr);
+
+        auto tray = std::make_unique<TestTray>(std::make_unique<Model>());
+        auto* trayPtr = tray.get();
+        TrayPlacementSurface surface(Collider{}, glm::vec3(0.65f, -0.024f, 0.0f));
+        player.heldObject = trayPtr;
+        trayPtr->UseOn(player, &surface);
+        auto cup = std::make_unique<CupPickup>(std::make_unique<Model>());
+        player.heldObject = cup.get();
+        cup->UseOn(player, trayPtr);
+
+        player.camera.position.z = TrayPickup::kCupOffsetZ;
+        interactions.Add(std::move(tray));
+        interactions.Add(std::move(cup));
+        interactions.Update(player, true, 1.5f, walls);
+        assert(player.heldObject == trayPtr);
+        player.heldObject = nullptr;
+
+        player.camera.position = glm::vec3(0.0f);
+        auto visible = std::make_unique<PickupObject>(std::make_unique<Model>(), position(0.25f));
+        auto* visiblePtr = visible.get();
+        interactions.Add(std::move(visible));
+        interactions.Update(player, true, 1.5f, walls);
+        assert(player.heldObject == visiblePtr);
+        leftClick = false;
+        player.heldObject = nullptr;
+        interactions.Update(player, true, 1.5f);
+        assert(interactions.Focused() != nullptr && interactions.Contains(hiddenPtr));
+    }
+
+    // 실제 홀·창고·사장실 문 피킹 범위는 양쪽 모두 벽보다 먼저 맞는다.
+    {
+        using namespace KrustyKrabLayout;
+        const auto checkDoor = [](const DoorLayout& layout, const CollisionRect& wall, bool alongX) {
+            constexpr float scale = 0.2f;
+            const glm::vec3 center = (layout.min + layout.max) * 0.5f;
+            const auto local = [&](const glm::vec3& point) { return (point - center) * scale; };
+            const std::vector<Collider> walls{Collider(local(glm::vec3(wall.minX, kFloorY, wall.minZ)),
+                local(glm::vec3(wall.maxX, -109.0f, wall.maxZ)))};
+            Player player;
+            InteractionSystem interactions;
+            auto door = std::make_unique<Door>(Collider(local(layout.min), local(layout.max)),
+                local(layout.first), local(layout.second), nullptr);
+            auto* doorPtr = door.get();
+            interactions.Add(std::move(door));
+            const glm::vec3 axis = alongX ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
+            for (float side : {-1.0f, 1.0f}) {
+                player.camera.position = axis * side;
+                player.camera.yaw = alongX ? (side < 0 ? 0.0f : 180.0f) : (side < 0 ? 90.0f : -90.0f);
+                const glm::vec3 first = local(layout.first);
+                const glm::vec3 second = local(layout.second);
+                player.transform.position = glm::dot(first, player.camera.position) > 0.0f ? first : second;
+                const glm::vec3 destination = player.transform.position == first ? second : first;
+                interactKey = true;
+                interactions.Update(player, true, 1.5f, walls);
+                interactKey = false;
+                assert(interactions.Focused() == doorPtr && player.transform.position == destination);
+            }
+        };
+        checkDoor(kHallDoor, kCollisionRects[3], false);
+        checkDoor(kStorageDoor, kCollisionRects[6], false);
+        checkDoor(kOfficeDoor, kCollisionRects[5], true);
+    }
+
     // 쓰레기통으로 버리면 소모품은 제거되고 하나뿐인 도구는 제자리로 돌아간다.
     {
         Player player;

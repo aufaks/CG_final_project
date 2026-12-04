@@ -39,18 +39,21 @@ inline constexpr IngredientType kBoxTypes[] = { IngredientType::Bottom_Bun, Ingr
     IngredientType::Tomato, IngredientType::Onion, IngredientType::Top_Bun };
 
 // 벽과 고정 가구의 바닥 평면 범위. 문은 E 상호작용으로 반대편에 이동한다.
-struct CollisionRect { float minX, minZ, maxX, maxZ; };
+struct CollisionRect {
+    float minX, minZ, maxX, maxZ;
+    bool isWall = false;
+};
 inline constexpr CollisionRect kCollisionRects[] = {
     // 홀 바깥 벽과 주방 앞 벽
-    {-2620.0f,2553.7f,-2533.4f,2554.2f},
-    {-2620.0f,2554.0f,-2619.5f,2601.2f}, {-2534.0f,2554.0f,-2533.4f,2601.2f},
-    {-2620.0f,2600.7f,-2533.4f,2601.2f},
+    {-2620.0f,2553.7f,-2533.4f,2554.2f,true},
+    {-2620.0f,2554.0f,-2619.5f,2601.2f,true}, {-2534.0f,2554.0f,-2533.4f,2601.2f,true},
+    {-2620.0f,2600.7f,-2533.4f,2601.2f,true},
     // 주방 양옆 벽과 창고 사이 벽
-    {-2597.5f,2601.1f,-2597.0f,2630.0f}, {-2557.8f,2601.1f,-2557.2f,2630.0f},
-    {-2607.5f,2629.7f,-2547.2f,2630.1f},
+    {-2597.5f,2601.1f,-2597.0f,2630.0f,true}, {-2557.8f,2601.1f,-2557.2f,2630.0f,true},
+    {-2607.5f,2629.7f,-2547.2f,2630.1f,true},
     // 창고 벽
-    {-2607.6f,2630.0f,-2607.1f,2689.0f}, {-2547.7f,2630.0f,-2547.2f,2689.0f},
-    {-2607.5f,2688.5f,-2547.2f,2689.0f},
+    {-2607.6f,2630.0f,-2607.1f,2689.0f,true}, {-2547.7f,2630.0f,-2547.2f,2689.0f,true},
+    {-2607.5f,2688.5f,-2547.2f,2689.0f,true},
     // 계산대, 조리대, 그릴, 튀김기, 소스 선반과 주방 수납장
     {-2581.0f,2589.9f,-2572.5f,2600.7f},
     {-2584.77f,2601.39f,-2580.88f,2604.12f}, {-2579.93f,2601.89f,-2573.53f,2605.39f},

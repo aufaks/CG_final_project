@@ -3,6 +3,7 @@
 #include "Object/Ray.h"
 #include "Core/InputManager.h"
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -32,12 +33,19 @@ public:
     }
     InteractableObject* Focused() const { return focused; }
     const std::vector<std::unique_ptr<InteractableObject>>& Objects() const { return objects; }
-    void Update(Player& player, bool active, float distance) {
+    void Update(Player& player, bool active, float distance, const std::vector<Collider>& walls = {}) {
         RemoveDestroyed(player);
         focused = nullptr;
         if (!active) return;
         const Ray ray = Ray::FromCamera(player.camera);
-        float nearest = distance;
+        float wallDistance = std::numeric_limits<float>::infinity();
+        for (const Collider& wall : walls) {
+            float hit = 0.0f;
+            if (wall.IntersectsRay(ray.origin, ray.direction, std::min(distance, wallDistance), hit))
+                wallDistance = hit;
+        }
+        const float visibleDistance = std::min(distance, wallDistance);
+        float nearest = visibleDistance;
         const auto canTarget = [&player](const InteractableObject& object) {
             return !object.IsDestroyed() && &object != player.heldObject &&
                 (!player.heldObject || object.GetSupport() != player.heldObject) && object.CanFocus(player);
@@ -45,18 +53,18 @@ public:
         for (const auto& object : objects) {
             if (!canTarget(*object)) continue;
             float hit = 0.0f;
-            if (object->GetWorldCollider().IntersectsRay(ray.origin, ray.direction, nearest, hit)) {
+            if (object->GetWorldCollider().IntersectsRay(ray.origin, ray.direction, nearest, hit) && hit < wallDistance) {
                 nearest = hit;
                 focused = object.get();
             }
         }
         // 트레이의 피킹 범위가 윗면의 접시나 컵을 덮으면 조준한 내용물을 우선한다.
         if (const auto* support = focused) {
-            float nearestContent = distance;
+            float nearestContent = visibleDistance;
             for (const auto& object : objects) {
                 if (object->GetSupport() != support || !canTarget(*object)) continue;
                 float hit = 0.0f;
-                if (object->GetWorldCollider().IntersectsRay(ray.origin, ray.direction, nearestContent, hit)) {
+                if (object->GetWorldCollider().IntersectsRay(ray.origin, ray.direction, nearestContent, hit) && hit < wallDistance) {
                     nearestContent = hit;
                     focused = object.get();
                 }

@@ -136,6 +136,7 @@ void PlayScene::Exit() {
     InputManager::SetCursorCaptured(false);
     player.SetCollisionWorld(nullptr);
     collisions.Clear();
+    pickingWalls.clear();
     spatulaPickup = nullptr;
     interactions.Clear(player);
     ingredientBoxMesh.reset();
@@ -321,6 +322,7 @@ void PlayScene::LoadMap() {
 
 void PlayScene::SetupCollisions() {
     collisions.Clear();
+    pickingWalls.clear();
     const auto addRect = [&](float minX, float minZ, float maxX, float maxZ) {
         collisions.Add(Collider(MapToWorld(glm::vec3(minX, kFloorY - 1.0f, minZ)),
                                 MapToWorld(glm::vec3(maxX, -109.0f, maxZ))));
@@ -334,12 +336,15 @@ void PlayScene::SetupCollisions() {
         const Collider volume(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
                               MapToWorld(glm::vec3(rect.maxX, top, rect.maxZ)));
         collisions.AddDropObstacle(volume);
+        if (rect.isWall) pickingWalls.push_back(volume);
         if (i >= 10 && i < 18) collisions.AddSupport(volume);
     }
     for (const auto& rect : kOfficeCollisionRects) {
         addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
-        collisions.AddDropObstacle(Collider(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
-                                            MapToWorld(glm::vec3(rect.maxX, -109.0f, rect.maxZ))));
+        const Collider volume(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
+                              MapToWorld(glm::vec3(rect.maxX, -109.0f, rect.maxZ)));
+        collisions.AddDropObstacle(volume);
+        pickingWalls.push_back(volume);
     }
     // 테이블과 통 의자는 맵의 손님 배치와 같은 좌표를 공유한다.
     for (const auto& table : kTablesInObj) {
@@ -415,7 +420,7 @@ void PlayScene::Update(float deltaTime) {
     // 테스트: 음식 서빙이 생기기 전까지 F 키로 앉아 있는 손님에게 밥을 준다
     if (InputManager::GetKeyDown(GLFW_KEY_F)) customerManager.StartEatingAll();
     player.Update(deltaTime);
-    interactions.Update(player, map && InputManager::IsCursorCaptured(), kInteractionDistance);
+    interactions.Update(player, map && InputManager::IsCursorCaptured(), kInteractionDistance, pickingWalls);
     if (!interactions.Contains(spatulaPickup)) spatulaPickup = nullptr;
     for (const auto& object : interactions.Objects()) {
         if (auto* pickup = dynamic_cast<PickupObject*>(object.get())) pickup->Update(deltaTime);
