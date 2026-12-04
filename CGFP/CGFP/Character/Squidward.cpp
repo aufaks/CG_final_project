@@ -17,6 +17,10 @@ constexpr float kClipFade = 0.25f;
 
 // 손에 든 영수증 크기 (월드)
 const glm::vec3 kReceiptSize(0.08f, 0.11f, 0.004f);
+
+// 모자를 쓴 자리 (바인드 자세 모델 공간, Blender에서 머리 꼭대기에 맞춰 잰 값): 모자 바닥 중심과 높이
+const glm::vec3 kHatBase(0.0f, 3.96f, -0.06f);
+constexpr float kHatHeight = 0.95f;
 } // namespace
 
 Squidward::Squidward() = default;
@@ -28,6 +32,12 @@ bool Squidward::LoadModel(const std::string& gltfPath, float height) {
     skinned = std::move(model);
     rootNode = skinned->FindNode("Root");
     rightHandNode = skinned->FindNode("RightHand");
+    headNode = skinned->FindNode("Head");
+    if (headNode >= 0) {
+        std::vector<glm::mat4> restGlobals;
+        skinned->ComputeGlobalMatrices(skinned->GetRestPose(), restGlobals);
+        headRestInverse = glm::inverse(restGlobals[headNode]);
+    }
 
     // 발이 원점, 가로·앞뒤 중심이 원점에 오게 옮기고 키를 height로 맞춘다 (바인드 자세 기준)
     const glm::vec3 boundsMin = skinned->GetBoundsMin();
@@ -109,6 +119,14 @@ void Squidward::Update(float deltaTime) {
         }
         break;
     }
+}
+
+bool Squidward::GetHatMatrix(float modelHeight, glm::mat4& out) const {
+    if (!skinned || headNode < 0 || modelHeight <= 0.0f) return false;
+    const glm::mat4 rest = glm::translate(glm::mat4(1.0f), kHatBase) *
+                           glm::scale(glm::mat4(1.0f), glm::vec3(kHatHeight / modelHeight));
+    out = GetModelMatrix() * animator.GetNodeMatrix(headNode) * headRestInverse * rest;
+    return true;
 }
 
 glm::mat4 Squidward::GetModelMatrix() const {

@@ -1,0 +1,35 @@
+# Krusty Krab Employee Hat (Spongebob), Anthony Yanez, CC-BY-4.0
+
+newmtl KrustyHatBand
+Kd 1 1 1
+Ns 11.455134
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Kd textures/02_-_Default_baseColor.png
+
+newmtl KrustyHatTop
+Kd 1 1 1
+Ns 11.455134
+Ka 0.355373 0.355373 0.355373
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Kd textures/01_-_Default_baseColor.png
+map_Bump -bm 0.172447 textures/01_-_Default_normal.png
+
+newmtl KrustyHatVisor
+Kd 1 1 1
+Ns 11.455134
+Ka 0.270008 0.270008 0.270008
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Kd textures/03_-_Default_baseColor.png

@@ -7,7 +7,8 @@
 
 #include <string>
 
-// 타이틀: 시작 버튼 → 세이브 슬롯 3개 중 하나를 고른다.
+// 타이틀: 로고 + 게임 시작 / 설정 / 종료 버튼. 설정 창에서 배경음악·효과음 음량을 바로 조절한다.
+// 게임 시작 → 세이브 슬롯 3개 중 하나를 고른다.
 // 빈 슬롯을 고르면 새 게임(오프닝 컷신부터), 저장된 슬롯이면 이어 하기. 삭제 버튼을 누르면 확인 팝업을 띄운다.
 class TitleScene : public Scene {
 public:
@@ -27,7 +28,20 @@ private:
     int captureFrames = 0;
 
     UI ui;
-    Button startButton;
+    Button startButton, settingsButton, quitButton;
+
+    // 설정 창 (슬롯 화면과 같은 판): 배경음악·효과음 음량 막대. 열려 있으면 뒤 버튼은 안 눌린다
+    bool settingsOpen = false;
+    void UpdateSettings();
+    void DrawSettings(int width, int height);
+    struct VolumeSlider {
+        glm::vec4 groove{ 0.0f }; // 막대 홈 (화면 픽셀)
+        bool dragging = false;
+        int shownPercent = -1;    // percentText가 지금 보여 주는 값
+        Texture percentText;
+    };
+    VolumeSlider musicSlider, soundSlider;
+    Button popupClose;
 
     bool choosingSlot = false;
     struct Slot {

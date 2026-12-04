@@ -49,6 +49,16 @@ constexpr float kArmWalkSwingAngle = 30.0f;   // 걸을 때 팔을 앞뒤로 흔
 const char* kIdleClip = "Idle";
 const char* kWalkClip = "Walk";
 constexpr float kClipFade = 0.2f;
+const char* kHoldClip = "HoldSpatula";  // Blender에서 만든 뒤집개 쥐기 클립 (obj/mixamo/blend/SpongeBob.blend)
+constexpr float kGripLength = 0.417f;   // 손에 쥔 뒤집개 길이 (키 대비). Blender에서 맞춘 크기
+// 모자를 쓴 자리 (바인드 자세 모델 공간, Blender에서 머리 윗면에 맞춰 잰 값): 모자 바닥 중심과 높이
+const glm::vec3 kHatBase(0.0f, 1.64f, -0.03f);
+constexpr float kHatHeight = 0.72f;
+constexpr float kGripHandleOut = 0.12f; // 손잡이 끝이 주먹 뒤로 나오는 길이 (뒤집개 길이 대비)
+// 손잡이 중심을 주먹 구멍으로 옮기는 거리 (키 대비). Blender에서 HoldSpatula 주먹의 손가락 정점 중심을 재서 맞춘 값
+constexpr float kGripSide = 0.010f;     // side 방향
+constexpr float kGripAlong = 0.020f;    // 뒤집개 축(약지 → 검지) 방향
+constexpr float kGripNormal = 0.005f;   // normal 방향
 // Mixamo 제자리 Walk를 1배속으로 틀 때 키 1 모델이 나아가야 하는 속도. 이동 속도에 맞춰 재생 속도를 바꾼다.
 constexpr float kWalkClipSpeedPerHeight = 1.2f;
 constexpr float kMinWalkClipRate = 0.6f;
@@ -121,6 +131,7 @@ bool Player::LoadSkinnedModel(const std::string& gltfPath, float height) {
     auto model = std::make_unique<SkinnedModel>();
     if (!model->Load(gltfPath) || !model->FindClip(kIdleClip)) return false;
     skinned = std::move(model);
+    bodyHeight = height;
     animator.SetModel(skinned.get());
     animator.Play(kIdleClip, true, 0.0f);
     animator.Update(0.0f);
@@ -196,6 +207,15 @@ void Player::FitArmsOutsideBody() {
             walkStride = std::max(walkStride, std::abs(globals[footNodes[1]][3].z - globals[footNodes[0]][3].z));
         }
     }
+    const char* gripNames[7] = { "RightHand", "RightHandIndex1", "RightHandMiddle1", "RightHandRing1",
+                                 "RightHandIndex3", "RightHandMiddle3", "RightHandRing3" };
+    for (int i = 0; i < 7; ++i) gripNodes[i] = skinned->FindNode(gripNames[i]);
+    hatNode = skinned->FindNode("Spine2");
+    if (hatNode >= 0) {
+        std::vector<glm::mat4> restGlobals;
+        skinned->ComputeGlobalMatrices(skinned->GetRestPose(), restGlobals);
+        hatNodeRestInverse = glm::inverse(restGlobals[hatNode]);
+    }
     animator.postProcess = [this](std::vector<NodePose>& pose) { AdjustArmPose(pose); };
     animator.Update(0.0f);
 }
@@ -235,9 +255,11 @@ void Player::AdjustArmPose(std::vector<NodePose>& pose) const {
         swing = glm::clamp(ahead / walkStride, -1.0f, 1.0f) * walkBlend;
     }
     const float outwardAngle = glm::radians(glm::mix(kArmOutwardAngle, kArmOutwardWalkAngle, walkBlend));
+    const bool holding = animator.GetClipName() == kHoldClip; // 쥐기 클립의 오른팔은 Blender에서 잡은 자세 그대로
     for (int side = 0; side < 2; ++side) {
         const ArmRig& arm = arms[side];
         if (arm.upper < 0 || arm.lower < 0) return;
+        if (side == 1 && holding) continue;
         const float outward = side == 0 ? 1.0f : -1.0f; // 왼팔은 +X, 오른팔은 -X 쪽이 바깥
         const float swingAngle = glm::radians(kArmWalkSwingAngle) * swing * (side == 0 ? 1.0f : -1.0f);
         // 아래로 늘어진 방향(바깥쪽 outwardAngle)을 X축 둘레로 swingAngle만큼 앞(+Z)으로 돌린 방향
@@ -331,7 +353,9 @@ void Player::UpdateWalkAnimation(float deltaTime, bool moving, float speed) {
             animator.Play(kWalkClip, true, kClipFade);
             animator.speed = glm::clamp(speed / walkClipSpeed, kMinWalkClipRate, kMaxWalkClipRate);
         } else {
-            animator.Play(kIdleClip, true, kClipFade);
+            const std::string& idle = idleClipOverride.empty() || !skinned->FindClip(idleClipOverride)
+                                          ? std::string(kIdleClip) : idleClipOverride;
+            animator.Play(idle, true, kClipFade);
             animator.speed = 1.0f;
         }
         animator.Update(deltaTime);
@@ -398,6 +422,35 @@ void Player::SyncCamera() {
         camera.lookAt = eye;
         break;
     }
+}
+
+bool Player::GetRightHandGrip(float modelLength, glm::mat4& out) const {
+    if (!HasSkinnedModel()) return false;
+    for (int node : gripNodes) if (node < 0) return false;
+    const glm::mat4 model = transform.GetMatrix() * modelOffset;
+    glm::vec3 p[7];
+    for (int i = 0; i < 7; ++i) p[i] = glm::vec3(model * glm::vec4(animator.GetNodePosition(gripNodes[i]), 1.0f));
+    const glm::vec3 knuckles = (p[1] + p[2] + p[3]) / 3.0f;
+    const glm::vec3 tips = (p[4] + p[5] + p[6]) / 3.0f;
+    const glm::vec3 along = glm::normalize(p[1] - p[3]); // 약지 → 검지 방향 = 뒤집개 날 쪽
+    glm::vec3 side = glm::cross(along, glm::vec3(0.0f, 1.0f, 0.0f));
+    side = glm::length(side) > 1e-4f ? glm::normalize(side) : glm::vec3(1.0f, 0.0f, 0.0f);
+    const glm::vec3 normal = glm::normalize(glm::cross(side, along));
+    const glm::vec3 center = knuckles * 0.35f + tips * 0.35f + p[0] * 0.3f + // 손바닥 안 손가락 사이 (주먹 구멍)
+                             (side * kGripSide + along * kGripAlong + normal * kGripNormal) * bodyHeight;
+    const float length = kGripLength * bodyHeight;
+    const float scale = length / modelLength;
+    out = glm::mat4(glm::vec4(side * scale, 0.0f), glm::vec4(along * scale, 0.0f), glm::vec4(normal * scale, 0.0f),
+                    glm::vec4(center - along * (kGripHandleOut * length), 1.0f));
+    return true;
+}
+
+bool Player::GetHatMatrix(float modelHeight, glm::mat4& out) const {
+    if (!HasSkinnedModel() || hatNode < 0 || modelHeight <= 0.0f) return false;
+    const glm::mat4 rest = glm::translate(glm::mat4(1.0f), kHatBase) *
+                           glm::scale(glm::mat4(1.0f), glm::vec3(kHatHeight / modelHeight));
+    out = transform.GetMatrix() * modelOffset * animator.GetNodeMatrix(hatNode) * hatNodeRestInverse * rest;
+    return true;
 }
 
 void Player::RenderSkinned(ShaderManager& shaders) const {

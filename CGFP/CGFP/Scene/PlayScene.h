@@ -63,7 +63,9 @@ private:
     // → 1인칭으로 이어진다 (기획서 "오프닝 컷신"). 새 게임(세이브의 intro_seen이 false)일 때만 튼다
     void SetupIntro();
     void UpdateIntro(float deltaTime);
-    void UpdateIntroActors(float step);
+    // step: 컷신이 진행한 시간 (빨리 감기 중엔 커진다), realDelta: 실제 프레임 시간
+    void UpdateIntroActors(float step, float realDelta);
+    void FrameIntroActors(); // 샷 2·3에서 카메라 시선을 스폰지밥과 집게사장 사이에 맞춘다
     void EndIntro();
     void DrawIntroOverlay(int width, int height);
     void DrawStartBanner(int width, int height);
@@ -75,7 +77,7 @@ private:
     bool krabsDoorPlayed = false, krabsLeftPlayed = false;
     glm::vec3 introSpawn{ 0.0f };
     const Cutscene::Line* introShownLine = nullptr; // 지금 글자 텍스처로 만들어 둔 대사
-    Texture introSpeakerText, introLineText, introHintText, introNextText, startBannerText;
+    Texture introSpeakerText, introLineText, introHintText, introNextText;
     std::vector<float> introLineEdges; // 대사 글자마다 오른쪽 끝 (텍스처 u). 한 글자씩 보여 줄 때 쓴다
     float startBannerTime = -1.0f; // 컷신이 끝난 뒤 "영업 시작!"을 띄운 시간 (음수면 안 띄움)
     // 컷신 점검용 캡처: CGFP_CAPTURE=<폴더>와 CGFP_CAPTURE_CUTSCENE=1을 같이 주면 컷신을 고정 30fps로 돌리며
@@ -92,6 +94,7 @@ private:
     bool captureSaveThisFrame = false;
 
     std::unique_ptr<Model> map;
+    std::unique_ptr<Model> hatModel; // 스폰지밥 머리에 쓴 집게리아 모자
     std::unique_ptr<Mesh> ingredientBoxMesh;
     glm::mat4 mapMatrix{ 1.0f };
     glm::vec3 mapCenter{ 0.0f };

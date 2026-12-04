@@ -34,6 +34,8 @@ FadingChannel bgm;
 std::vector<FadingChannel> fadingOut; // 바뀌기 전 BGM, 꺼지는 중인 반복음
 std::unordered_map<std::string, FadingChannel> loops;
 bool bgmDucked = false;
+float bgmMaster = 1.0f; // 설정 창에서 고른 음량
+float sfxMaster = 1.0f;
 float bgmVolume = 0.45f;
 std::mt19937 random{ 1234u };
 
@@ -100,6 +102,8 @@ bool SoundManager::Init() {
     }
     fmodSystem->createChannelGroup("bgm", &bgmGroup);
     fmodSystem->createChannelGroup("sfx", &sfxGroup);
+    if (bgmGroup) bgmGroup->setVolume(bgmMaster);
+    if (sfxGroup) sfxGroup->setVolume(sfxMaster);
     return true;
 }
 
@@ -164,6 +168,20 @@ void SoundManager::StopBGM() {
 void SoundManager::SetBGMDucked(bool ducked) {
     bgmDucked = ducked;
 }
+
+void SoundManager::SetBGMVolume(float volume) {
+    bgmMaster = std::clamp(volume, 0.0f, 1.0f);
+    if (bgmGroup) bgmGroup->setVolume(bgmMaster);
+}
+
+float SoundManager::GetBGMVolume() { return bgmMaster; }
+
+void SoundManager::SetSFXVolume(float volume) {
+    sfxMaster = std::clamp(volume, 0.0f, 1.0f);
+    if (sfxGroup) sfxGroup->setVolume(sfxMaster);
+}
+
+float SoundManager::GetSFXVolume() { return sfxMaster; }
 
 void SoundManager::PlaySFX(const std::string& name, float volume, float pitchVariation) {
     if (!fmodSystem) return;

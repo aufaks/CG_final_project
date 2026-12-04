@@ -29,6 +29,10 @@
 namespace {
 using namespace KrustyKrabLayout;
 const char* kSpatulaPath = "obj/imported/spatula-spongebob/SpatulaSpongebob.obj";
+// 집게리아 모자: "Krusty Krab Employee Hat (Spongebob)" by Anthony Yanez, CC-BY-4.0
+const char* kHatPath = "obj/imported/krusty-krab-hat/KrustyKrabHat.obj";
+constexpr float kHatModelHeight = 1.0f; // 위 OBJ의 바닥(원점) → 꼭대기(+Y) 높이
+constexpr float kSpatulaModelLength = 0.5f; // 위 OBJ의 손잡이 끝(원점) → 날 끝(+Y) 길이
 const char* kTrayPath = "obj/imported/fast-food-tray/FastFoodTray.obj";
 const char* kPlatePath = "obj/props/plate/plate.obj";
 const char* kTrashBinPath = "obj/props/trash-bin/trash-bin.obj";
@@ -256,6 +260,12 @@ void PlayScene::LoadMap() {
     mapCenter = center;
     mapScale = scale;
     SetupCollisions();
+
+    hatModel = std::make_unique<Model>();
+    if (!hatModel->LoadObj(kHatPath)) {
+        std::cerr << "[PlayScene] 모자 모델을 불러오지 못했습니다.\n";
+        hatModel.reset();
+    }
 
     auto spatula = std::make_unique<Model>();
     glm::mat4 spatulaMatrix(1.0f);
@@ -625,7 +635,19 @@ void PlayScene::Render() {
     const Model* spatula = spatulaPickup ? &spatulaPickup->GetModel() : nullptr;
     const glm::mat4 spatulaMatrix = spatulaPickup ? spatulaPickup->GetMatrix() : glm::mat4(1.0f);
     InteractableObject* focusedObject = interactions.Focused();
-    if (spatula && !holdingSpatula) spatula->Draw(shaders, spatulaMatrix, camera.position);
+    // 컷신 동안 스폰지밥은 뒤집개를 오른손에 쥐고 있다 (걸이에 걸린 것 대신 손에 그린다)
+    glm::mat4 gripMatrix(1.0f);
+    const bool spatulaInHand = introActive && spatula && player.visible &&
+                               player.GetRightHandGrip(kSpatulaModelLength, gripMatrix);
+    if (spatulaInHand) spatula->Draw(shaders, gripMatrix, camera.position);
+    else if (spatula && !holdingSpatula) spatula->Draw(shaders, spatulaMatrix, camera.position);
+    // 집게리아 모자는 늘 머리에 쓰고 있다. 1인칭에서는 챙이 화면을 가리므로 그리지 않는다
+    glm::mat4 hatMatrix(1.0f);
+    if (hatModel && player.visible && (introActive || !player.IsFirstPerson()) &&
+        player.GetHatMatrix(kHatModelHeight, hatMatrix))
+        hatModel->Draw(shaders, hatMatrix, camera.position);
+    if (hatModel && squidwardLoaded && squidward.GetHatMatrix(kHatModelHeight, hatMatrix))
+        hatModel->Draw(shaders, hatMatrix, camera.position);
     for (const auto& object : interactions.Objects()) {
         if (auto* box = dynamic_cast<IngredientBox*>(object.get())) {
             shaders.SetFloat("uOpacity", 1.0f);
@@ -929,6 +951,12 @@ constexpr float kKrabsLeaveTime = 13.9f;  // 돌아서 사장실로 걸어가기
 constexpr float kKrabsWalkSpeed = 0.8f;   // 월드 단위/초 (Walk 클립 보폭에 맞춘 속도)
 constexpr float kKrabsWalkInYaw = -90.0f; // 사장실에서 나올 때 보는 방향 (-X, Object 규칙)
 const glm::vec2 kKrabsStopInObj(-2570.2f, 2609.0f); // 스폰지밥 오른쪽에 서는 자리 (OBJ x, z)
+constexpr float kDoorShotStart = 4.6f;      // 샷 2 시작 (아래 SetupIntro의 샷 시각과 같아야 한다)
+constexpr float kFaceShotStart = 14.0f;     // 샷 4 시작
+constexpr float kSpongeFocusHeight = 0.62f; // 스폰지밥 얼굴 높이 (월드, 키 1.0 기준)
+constexpr float kKrabsFocusHeight = 0.9f;   // 집게사장 얼굴 높이 (눈자루 아래)
+constexpr float kFocusDrop = 0.05f;         // 두 얼굴 가운데보다 이만큼 아래를 봐서, 인물이 대사 상자 위쪽에 오게 한다
+constexpr float kFramePullBack = 1.45f;     // 카메라를 시선 점에서 원래 거리의 몇 배로 물릴까 (두 인물이 다 들어오게)
 constexpr float kSpongeTurnTime = 5.2f;      // 스폰지밥이 집게사장 쪽으로 돌아보는 시각
 constexpr float kSpongeTurnBackTime = 15.0f; // 다시 그릴 쪽으로 돌아서는 시각
 constexpr float kIntroFadeIn = 0.8f;       // 처음 검은 화면에서 밝아지는 시간
@@ -936,7 +964,9 @@ constexpr float kLetterboxRatio = 0.10f;   // 위아래 검은 띠 높이 (화�
 constexpr float kLetterboxOut = 0.7f;      // 끝나기 전 띠가 빠지는 시간
 constexpr float kTextSupersample = 2.0f;   // 글자 텍스처를 720p 기준의 몇 배로 그려 둘까 (큰 화면에서도 또렷하게)
 constexpr float kStartBannerSeconds = 2.4f;
-const char* kStartBannerPath = "ui/start_banner.png"; // tools/make_slot_ui.py가 만든다
+const char* kStartLogoPath = "ui/start_logo.png"; // tools/make_start_logo.py가 만든다
+constexpr float kStartLogoAspect = 1397.0f / 460.0f; // 그림의 가로/세로
+constexpr float kStartLogoWidth = 620.0f;            // 기준 해상도에서의 가로 픽셀
 const glm::vec3 kSpongeBobColor(1.0f, 0.90f, 0.30f);
 const glm::vec3 kKrabsColor(1.0f, 0.45f, 0.35f);
 const char* kDialogBoxPath = "ui/dialog_box.png";   // tools/make_slot_ui.py가 만든다
@@ -972,6 +1002,7 @@ void PlayScene::SetupIntro() {
     // 마지막 샷이 끝나는 자리 = 게임이 시작될 때의 1인칭 카메라
     player.SetView(Player::View::FirstPerson);
     player.Spawn(introSpawn, kSpawnYaw);
+    player.idleClipOverride = "HoldSpatula"; // 컷신 내내 뒤집개를 쥐고 있다 (Blender에서 만든 클립)
     const glm::vec3 eyeCamera = player.camera.position;
     const glm::vec3 forward = player.camera.GetFlatForward(); // 그릴 쪽
     const glm::vec3 right = player.camera.GetRight();         // 사장실 쪽
@@ -989,18 +1020,19 @@ void PlayScene::SetupIntro() {
 
     // 샷 2 (4.6 ~ 8.2초): 스폰지밥 왼쪽 어깨 뒤에서, 사장실 문으로 나와 다가오는 집게사장을 본다
     Cutscene::Shot door;
-    door.fovDegrees = 45.0f;
-    door.position = { { 4.6f, obj(-2581.0f, -117.6f, 2614.5f) }, { 8.2f, obj(-2579.5f, -117.9f, 2614.0f) } };
-    door.target = { { 4.6f, obj(-2558.0f, -119.5f, 2607.0f) }, { 6.4f, obj(-2565.0f, -119.5f, 2608.5f) },
-                    { 8.2f, obj(-2570.0f, -119.8f, 2609.0f) } };
+    // 너무 가까우면 집게사장이 화면을 꽉 채우므로, 문 쪽 시선 그대로 뒤로 빼서 문·주방이 함께 보이게 한다
+    door.fovDegrees = 52.0f;
+    door.position = { { 4.6f, obj(-2584.0f, -117.0f, 2615.5f) }, { 8.2f, obj(-2583.0f, -117.3f, 2615.2f) } };
+    door.target = { { 4.6f, obj(-2558.0f, -120.0f, 2607.0f) }, { 6.4f, obj(-2565.0f, -120.2f, 2608.5f) },
+                    { 8.2f, obj(-2570.0f, -120.5f, 2609.0f) } };
     intro.AddShot(door);
 
     // 샷 3 (8.2 ~ 14.0초): 스폰지밥 뒤 옆에서 호통치는 집게사장을 천천히 당겨 잡는다
     Cutscene::Shot scold;
     scold.fovDegrees = 50.0f;
-    scold.position = { { 8.2f, obj(-2580.5f, -118.6f, 2616.0f) }, { 14.0f, obj(-2579.0f, -118.9f, 2614.8f) } };
-    scold.target = { { 8.2f, obj(kKrabsStopInObj.x, -120.2f, kKrabsStopInObj.y) },
-                     { 14.0f, obj(kKrabsStopInObj.x, -120.0f, kKrabsStopInObj.y) } };
+    scold.position = { { 8.2f, obj(-2582.2f, -118.3f, 2617.1f) }, { 14.0f, obj(-2580.7f, -118.6f, 2615.9f) } };
+    scold.target = { { 8.2f, obj(kKrabsStopInObj.x, -120.6f, kKrabsStopInObj.y) },
+                     { 14.0f, obj(kKrabsStopInObj.x, -120.4f, kKrabsStopInObj.y) } };
     intro.AddShot(scold);
 
     // 샷 4 (14.0 ~ 18.2초): 놀란 스폰지밥 얼굴(사장실 쪽 앞)에서 정면으로 돌고,
@@ -1025,7 +1057,7 @@ void PlayScene::SetupIntro() {
     intro.AddLine({ 4.4f, 6.6f, "집게사장", "스폰지바아압!", kKrabsColor });
     intro.AddLine({ 6.8f, 9.9f, "집게사장", "요즘 판매가 영 저조하다! 이러다간 가게 문 닫게 생겼어!", kKrabsColor });
     intro.AddLine({ 10.1f, 13.8f, "집게사장", "오늘부터 하루 할당량을 정하겠다. 못 채우면… 넌 해고야!", kKrabsColor });
-    intro.AddLine({ 14.0f, 16.2f, "스폰지밥", "해고요?! 아, 아니에요! 할당량, 이 스폰지밥이 꽉꽉 채울게요!", kSpongeBobColor });
+    intro.AddLine({ 14.0f, 16.2f, "스폰지밥", "해고요?! 안 돼요 사장님! 열심히 할게요!", kSpongeBobColor });
     intro.AddLine({ 16.4f, kIntroDuration, "스폰지밥", "준비됐어요! 준비됐어요! 준비됐어요!", kSpongeBobColor });
     intro.SetDuration(kIntroDuration);
     intro.ScaleTime(kIntroPace);
@@ -1040,7 +1072,6 @@ void PlayScene::SetupIntro() {
     const int hintPixels = static_cast<int>(16.0f * kTextSupersample);
     TextTexture::Create(introHintText, "Enter  다음      Esc  건너뛰기", hintPixels);
     TextTexture::Create(introNextText, "▼", hintPixels, true);
-    TextTexture::Create(startBannerText, "영업 시작!", static_cast<int>(54.0f * kTextSupersample), true);
     startBannerTime = -1.0f;
     SoundManager::SetLoop("sizzle_loop", true, 0.3f); // 패티 굽는 소리
     introActive = true;
@@ -1053,7 +1084,7 @@ void PlayScene::UpdateIntro(float deltaTime) {
     const float step = intro.Update(deltaTime);
     // Enter를 기다리는 동안에도 캐릭터 동작(숨쉬기·호통)은 실제 시간으로 계속 재생한다 (위치는 컷신 시간을 따른다)
     const float animationStep = intro.IsHolding() ? deltaTime : step;
-    UpdateIntroActors(animationStep);
+    UpdateIntroActors(animationStep, deltaTime);
     if (squidwardLoaded) squidward.Update(animationStep);
 
     // 점검용 캡처: 대사 끝에서 기다리는 모습을 찍고 1초 뒤 Enter를 누른 것처럼 넘긴다
@@ -1070,6 +1101,7 @@ void PlayScene::UpdateIntro(float deltaTime) {
         }
     }
     intro.ApplyCamera(introCamera);
+    FrameIntroActors();
 
     // 대사가 바뀌면 글자 텍스처를 새로 만든다
     const Cutscene::Line* line = intro.CurrentLine();
@@ -1097,7 +1129,7 @@ void PlayScene::UpdateIntro(float deltaTime) {
     if (intro.IsFinished()) EndIntro();
 }
 
-void PlayScene::UpdateIntroActors(float step) {
+void PlayScene::UpdateIntroActors(float step, float realDelta) {
     const float time = intro.GetTime() / kIntroPace; // 기본 빠르기 기준 시각 (위 상수들과 비교한다)
 
     // 집게사장: 사장실에서 나와 걷고 → 서서 호통 → 돌아서 사장실로 들어간다
@@ -1106,6 +1138,9 @@ void PlayScene::UpdateIntroActors(float step) {
         const float length = krabsPath.Length();
         const float walkedIn = std::max(0.0f, time - kKrabsEnterTime) * kIntroPace * kKrabsWalkSpeed; // 실제 초 × 속도
         const float walkedOut = std::max(0.0f, time - kKrabsLeaveTime) * kIntroPace * kKrabsWalkSpeed;
+        // Enter로 대사를 넘기면 컷신이 빨리 감기되므로, 제자리 동작(호통·숨쉬기)은 실제 시간으로 틀어야 팔이 갑자기 빨라지지 않는다.
+        // 걷는 동안만 발이 미끄러지지 않게 컷신 시간을 따른다
+        bool krabsWalking = false;
         if (time < kKrabsEnterTime) {
             krabs.visible = false;
         } else if (time < kKrabsLeaveTime) {
@@ -1119,6 +1154,7 @@ void PlayScene::UpdateIntroActors(float step) {
                 const glm::vec3 dir = krabsPath.DirectionAt(walkedIn);
                 krabs.Place(krabsFeet, glm::degrees(std::atan2(dir.x, dir.z)));
                 krabs.Play("Walk");
+                krabsWalking = true;
             } else {
                 krabsFeet = krabsPath.PointAt(length);
                 const glm::vec3 toSponge = introSpawn - krabsFeet;
@@ -1133,6 +1169,7 @@ void PlayScene::UpdateIntroActors(float step) {
             krabs.Place(krabsFeet, TurnToward(krabs.transform.rotation.y, glm::degrees(std::atan2(dir.x, dir.z)),
                                               step * 6.0f));
             krabs.Play("Walk");
+            krabsWalking = true;
             // 사장실 문(주방 오른쪽 벽)을 지나면 안 보이게 하고 문 소리를 낸다
             if (krabsFeet.x > MapToWorld(glm::vec3(-2557.0f, kFloorY, 0.0f)).x) {
                 krabs.visible = false;
@@ -1144,7 +1181,7 @@ void PlayScene::UpdateIntroActors(float step) {
         } else {
             krabs.visible = false;
         }
-        krabs.Update(step);
+        krabs.Update(krabsWalking ? step : realDelta);
     }
 
     // 스폰지밥: 그릴을 보며 일하다가 → 집게사장 쪽으로 돌아보고 → 다시 그릴로
@@ -1157,8 +1194,22 @@ void PlayScene::UpdateIntroActors(float step) {
     player.UpdateScripted(step, introSpawn, introActorYaw);
 }
 
+void PlayScene::FrameIntroActors() {
+    const float time = intro.GetTime() / kIntroPace;
+    if (!krabsLoaded || !krabs.visible || time < kDoorShotStart || time >= kFaceShotStart) return;
+    // 샷의 시선 곡선은 문·주방을 보도록 짜여 있어서 인물이 화면 구석(대사 상자 뒤)으로 밀린다.
+    // 시선을 두 인물 얼굴의 가운데로 맞추고(집게사장이 걸어오면 따라간다), 카메라는 같은 방향에서 조금 뒤로 물린다
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const glm::vec3 sponge = introSpawn + up * kSpongeFocusHeight;
+    const glm::vec3 boss = krabs.transform.position + up * kKrabsFocusHeight;
+    const glm::vec3 focus = (sponge + boss) * 0.5f - up * kFocusDrop;
+    introCamera.position = focus + (introCamera.position - focus) * kFramePullBack;
+    introCamera.lookAt = focus;
+}
+
 void PlayScene::EndIntro() {
     introActive = false;
+    player.idleClipOverride.clear();
     introShownLine = nullptr;
     krabs.visible = false;
     player.SetView(Player::View::FirstPerson);
@@ -1255,10 +1306,9 @@ void PlayScene::DrawIntroOverlay(int width, int height) {
 }
 
 void PlayScene::DrawStartBanner(int width, int height) {
-    if (startBannerTime < 0.0f || startBannerTime > kStartBannerSeconds || !startBannerText.IsLoaded()) return;
+    if (startBannerTime < 0.0f || startBannerTime > kStartBannerSeconds) return;
     const float w = static_cast<float>(width), h = static_cast<float>(height);
     const float scale = h / kUIReferenceHeight;
-    const float textScale = scale / kTextSupersample;
     const float t = startBannerTime;
     // 튀어나오는 곡선: 0 → 1을 조금 넘었다가 돌아온다
     const auto popOut = [](float x) {
@@ -1266,31 +1316,18 @@ void PlayScene::DrawStartBanner(int width, int height) {
         const float c = 1.9f;
         return 1.0f + (c + 1.0f) * std::pow(x - 1.0f, 3.0f) + c * std::pow(x - 1.0f, 2.0f);
     };
-    // 1) 노란 띠가 가운데에서 양옆으로 쫙 펼쳐진다 (0~0.3초)
-    const float open = popOut(t / 0.3f);
+    // 1) 타이틀 로고와 같은 그림체의 '영업 시작!' 그림이 통 튀어나온다 (0~0.35초)
+    const float pop = popOut(t / 0.35f);
     // 2) 끝날 때는 위로 살짝 올라가며 사라진다 (마지막 0.4초)
     const float leave = glm::clamp((t - (kStartBannerSeconds - 0.4f)) / 0.4f, 0.0f, 1.0f);
     const float alpha = 1.0f - leave;
     const float centerY = h * 0.3f - leave * leave * 40.0f * scale;
+    // 살짝 기울었다 바로 서며 들어온다
+    const float wobble = 1.0f + 0.04f * std::sin(t * 9.0f) * std::exp(-t * 3.0f);
 
-    const glm::vec2 bannerSize(560.0f * scale * open, 86.0f * scale * (0.7f + 0.3f * open));
-    const glm::vec4 banner(w * 0.5f - bannerSize.x * 0.5f, centerY - bannerSize.y * 0.5f, bannerSize);
+    const glm::vec2 size(kStartLogoWidth * scale * pop * wobble, kStartLogoWidth / kStartLogoAspect * scale * pop / wobble);
     ui.Begin(width, height);
-    ui.DrawImage(kStartBannerPath, banner, glm::vec4(1.0f, 1.0f, 1.0f, alpha));
-
-    // 3) 글자는 띠가 펴진 뒤 통 튀어나온다 (0.15~0.45초), 흰 글자 + 진한 갈색 외곽선
-    const float pop = popOut((t - 0.15f) / 0.3f);
-    if (pop > 0.0f) {
-        const glm::vec2 size = glm::vec2(startBannerText.GetWidth(), startBannerText.GetHeight()) * textScale * pop;
-        const glm::vec2 pos(w * 0.5f - size.x * 0.5f, centerY - size.y * 0.5f);
-        const float o = 3.0f * scale * pop;
-        const glm::vec4 ink(kDialogOutline, alpha);
-        for (int i = 0; i < 12; ++i) {
-            const float a = i * 3.14159265f / 6.0f;
-            ui.DrawTexture(startBannerText, glm::vec4(pos + glm::vec2(std::cos(a), std::sin(a)) * o, size), ink);
-        }
-        ui.DrawTexture(startBannerText, glm::vec4(pos + glm::vec2(0.0f, o * 1.4f), size), ink);
-        ui.DrawTexture(startBannerText, glm::vec4(pos, size), glm::vec4(1.0f, 1.0f, 1.0f, alpha));
-    }
+    ui.DrawImage(kStartLogoPath, glm::vec4(w * 0.5f - size.x * 0.5f, centerY - size.y * 0.5f, size),
+                 glm::vec4(1.0f, 1.0f, 1.0f, alpha));
     ui.End();
 }

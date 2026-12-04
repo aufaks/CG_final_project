@@ -18,12 +18,38 @@
 
 namespace {
 const char* kBackgroundPath = "ui/title_background.png";
-const char* kStartButtonPath = "ui/start_button.png"; // 없으면 단색 사각형으로 그려진다
+// 타이틀 버튼 그림은 tools/make_title_ui.py가 만든다 (글자까지 그림에 들어 있다)
+const char* kStartButtonPath = "ui/title_start.png";
+const char* kSettingsButtonPath = "ui/title_settings.png";
+const char* kQuitButtonPath = "ui/title_quit.png";
+// 설정 창 음량 막대 (아이콘은 볼륨이 0이면 빗금 그림)
+const char* kMusicOnPath = "ui/title_music.png";
+const char* kMusicOffPath = "ui/title_music_off.png";
+const char* kSoundOnPath = "ui/title_sound.png";
+const char* kSoundOffPath = "ui/title_sound_off.png";
+const char* kSliderGroovePath = "ui/title_slider_groove.png";
+const char* kSliderFillPath = "ui/title_slider_fill.png";
+const char* kSliderKnobPath = "ui/title_slider_knob.png";
+const char* kSettingsPanelPath = "ui/title_settings_panel.png"; // '설정' 글자와 음량 줄 바탕까지 그려져 있다
+const char* kMusicLabelPath = "ui/title_label_music.png";
+const char* kSoundLabelPath = "ui/title_label_sound.png";
+const char* kCloseButtonPath = "ui/title_close.png";
 
 // 1280x720 기준 배치. 창 크기가 바뀌면 높이 비율로 같이 늘린다.
 constexpr float kReferenceHeight = 720.0f;
-const glm::vec4 kStartButtonRect(140.0f, 470.0f, 280.0f, 90.0f); // 이미지(560x180)와 같은 비율
+// 왼쪽 세로 줄: 로고 → 게임 시작 → 설정 → 종료. x는 화면 비율이 달라도 왼쪽에서 같은 비율 위치
+const glm::vec4 kStartButtonRect(115.0f, 370.0f, 420.0f, 100.0f);    // 이미지(840x200)와 같은 비율
+const glm::vec4 kSettingsButtonRect(150.0f, 485.0f, 350.0f, 75.0f);  // 이미지(700x150)와 같은 비율
+const glm::vec4 kQuitButtonRect(150.0f, 572.0f, 350.0f, 75.0f);
 const glm::vec4 kStartButtonColor(1.0f, 1.0f, 1.0f, 1.0f);
+// 게임 로고 (tools/make_title_logo.py가 만든다). 버튼 위 왼쪽 빈 하늘에 놓는다
+const char* kLogoPath = "ui/title_logo.png";
+const glm::vec4 kLogoRect(40.0f, 18.0f, 640.0f, 320.0f); // 이미지(1510x755)와 같은 비율
+// 설정 창 (1280x720 기준, 화면 가운데)
+constexpr float kPopupWidth = 760.0f, kPopupHeight = 440.0f, kPopupTop = 140.0f;
+constexpr float kSliderX = 290.0f, kSliderWidth = 320.0f, kSliderHeight = 28.0f; // kSliderX: 창 왼쪽 끝에서부터
+constexpr float kSliderRow1 = 160.0f, kSliderRow2 = 250.0f; // 창 위에서 막대 가운데까지 (판 그림의 줄 바탕과 같은 위치)
+constexpr float kCloseWidth = 220.0f, kCloseHeight = 60.0f, kCloseTop = 320.0f; // 닫기 버튼 (이미지 440x120 비율)
 
 // 슬롯 선택 화면 (1280x720 기준, 화면 가운데). 그림은 tools/make_slot_ui.py가 일시정지 메뉴와 같은 느낌으로 만든다
 const char* kSlotPanelPath = "ui/slot_panel.png";
@@ -61,6 +87,12 @@ void TitleScene::Enter() {
     ui.Init();
     startButton.SetImage(kStartButtonPath);
     startButton.SetColor(kStartButtonColor);
+    settingsButton.SetImage(kSettingsButtonPath);
+    quitButton.SetImage(kQuitButtonPath);
+    settingsOpen = false;
+    popupClose.SetImage(kCloseButtonPath);
+    musicSlider.shownPercent = soundSlider.shownPercent = -1;
+    musicSlider.dragging = soundSlider.dragging = false;
     for (Slot& slot : slots) slot.deleteButton.SetImage(kSlotDeletePath);
     backButton.SetImage(kSlotButtonPath);
     TextTexture::Create(headingText, "세이브 슬롯", Pixels(40.0f), true);
@@ -72,7 +104,10 @@ void TitleScene::Enter() {
     if (GetEnvironmentVariableA("CGFP_CAPTURE_TITLE", path, sizeof(path)) > 0) {
         capturePath = path;
         captureFrames = 0;
-        choosingSlot = true;
+        // CGFP_CAPTURE_TITLE_MAIN이 있으면 슬롯 화면 대신 로고·시작 버튼이 있는 첫 화면을 찍는다
+        choosingSlot = GetEnvironmentVariableA("CGFP_CAPTURE_TITLE_MAIN", nullptr, 0) == 0;
+        // CGFP_CAPTURE_TITLE_SETTINGS가 있으면 첫 화면에서 설정 창을 연 채로 찍는다
+        settingsOpen = !choosingSlot && GetEnvironmentVariableA("CGFP_CAPTURE_TITLE_SETTINGS", nullptr, 0) > 0;
         RefreshSlots();
         char slot[8] = {};
         if (GetEnvironmentVariableA("CGFP_CAPTURE_TITLE_CONFIRM", slot, sizeof(slot)) > 0) OpenDeleteConfirm(std::atoi(slot));
@@ -127,11 +162,25 @@ void TitleScene::Update(float deltaTime) {
         glfwSetCursorPos(glfwGetCurrentContext(), card.x + card.z * 0.3f, card.y + card.w * 0.5f);
     }
     if (!choosingSlot) {
+        if (settingsOpen) {
+            UpdateSettings();
+            return;
+        }
         startButton.Update();
+        settingsButton.Update();
+        quitButton.Update();
         if (startButton.IsClicked()) {
             SoundManager::PlaySFX("click");
             choosingSlot = true;
             RefreshSlots();
+        } else if (settingsButton.IsClicked()) {
+            SoundManager::PlaySFX("click");
+            settingsOpen = true;
+            // 창이 열린 순간의 클릭이 닫기 버튼까지 눌리지 않게 상태를 비운다
+            popupClose.SetEnabled(false);
+            popupClose.SetEnabled(true);
+        } else if (quitButton.IsClicked()) {
+            if (sceneManager) sceneManager->RequestQuit();
         }
         return;
     }
@@ -183,8 +232,17 @@ void TitleScene::Render() {
 
     ui.Begin(width, height);
     ui.DrawImageCover(kBackgroundPath);
-    if (!choosingSlot) startButton.Draw(ui);
+    if (!choosingSlot) {
+        const float scale = static_cast<float>(height) / kReferenceHeight;
+        const float xScale = static_cast<float>(width) / (kReferenceHeight * 16.0f / 9.0f); // 버튼과 같은 가로 맞춤
+        ui.DrawImage(kLogoPath, glm::vec4(kLogoRect.x * xScale, kLogoRect.y * scale, kLogoRect.z * scale,
+                                          kLogoRect.w * scale));
+        startButton.Draw(ui);
+        settingsButton.Draw(ui);
+        quitButton.Draw(ui);
+    }
     ui.End();
+    if (!choosingSlot && settingsOpen) DrawSettings(width, height);
     if (choosingSlot) DrawSlotPanel(width, height);
     if (choosingSlot && confirmSlot > 0) DrawDeleteConfirm(width, height);
     if (!capturePath.empty() && ++captureFrames == 3) SaveCapture(width, height); // 이미지가 다 읽힌 뒤에 찍는다
@@ -268,8 +326,24 @@ void TitleScene::LayoutButtons(int screenWidth, int screenHeight) {
     const float scale = static_cast<float>(screenHeight) / kReferenceHeight;
     // 가로는 화면 비율이 달라도 왼쪽에서 같은 비율 위치에 오도록 맞춘다
     const float xScale = static_cast<float>(screenWidth) / (kReferenceHeight * 16.0f / 9.0f);
-    startButton.SetRect(glm::vec4(kStartButtonRect.x * xScale, kStartButtonRect.y * scale,
-                                  kStartButtonRect.z * scale, kStartButtonRect.w * scale));
+    const auto leftColumn = [&](Button& b, const glm::vec4& r) {
+        b.SetRect(glm::vec4(r.x * xScale, r.y * scale, r.z * scale, r.w * scale));
+    };
+    leftColumn(startButton, kStartButtonRect);
+    leftColumn(settingsButton, kSettingsButtonRect);
+    leftColumn(quitButton, kQuitButtonRect);
+
+    // 설정 창 안: 음량 막대 두 줄과 닫기 버튼
+    const float popupLeft = screenWidth * 0.5f - kPopupWidth * 0.5f * scale;
+    const float popupTop = kPopupTop * scale;
+    popupClose.SetRect(glm::vec4(screenWidth * 0.5f - kCloseWidth * 0.5f * scale, popupTop + kCloseTop * scale,
+                                 kCloseWidth * scale, kCloseHeight * scale));
+    const auto groove = [&](float row) {
+        return glm::vec4(popupLeft + kSliderX * scale, popupTop + (row - kSliderHeight * 0.5f) * scale,
+                         kSliderWidth * scale, kSliderHeight * scale);
+    };
+    musicSlider.groove = groove(kSliderRow1);
+    soundSlider.groove = groove(kSliderRow2);
 
     // 슬롯 카드는 패널 가운데, 삭제 버튼은 카드 안 오른쪽 끝
     const float centerX = screenWidth * 0.5f;
@@ -343,5 +417,76 @@ void TitleScene::DrawDeleteConfirm(int width, int height) {
     drawText(confirmYesText, confirmYes.GetDrawRect(), glm::vec4(1.0f), 2.2f, zoomOf(confirmYes));
     confirmNo.Draw(ui);
     drawText(confirmNoText, confirmNo.GetDrawRect(), glm::vec4(1.0f), 2.2f, zoomOf(confirmNo));
+    ui.End();
+}
+
+void TitleScene::UpdateSettings() {
+    // 음량 막대: 막대(손잡이 포함 위아래 넉넉히)를 누르면 그 자리로 옮기고, 누른 채 끌면 따라간다
+    const glm::vec2 mouse = InputManager::GetMousePosition();
+    const auto drag = [&](VolumeSlider& slider, float current, auto setVolume) {
+        const glm::vec4& g = slider.groove;
+        if (InputManager::GetMouseButtonDown(GLFW_MOUSE_BUTTON_LEFT)) {
+            const float pad = g.w * 0.9f;
+            slider.dragging = mouse.x >= g.x - pad && mouse.x <= g.x + g.z + pad && mouse.y >= g.y - pad &&
+                              mouse.y <= g.y + g.w + pad;
+        }
+        if (!slider.dragging) return false;
+        if (!InputManager::GetMouseButton(GLFW_MOUSE_BUTTON_LEFT)) {
+            slider.dragging = false;
+            return true; // 손을 뗀 순간
+        }
+        const float value = std::clamp((mouse.x - g.x) / std::max(1.0f, g.z), 0.0f, 1.0f);
+        if (value != current) setVolume(value);
+        return false;
+    };
+    drag(musicSlider, SoundManager::GetBGMVolume(), SoundManager::SetBGMVolume);
+    // 효과음은 손을 뗄 때 한 번 울려서 고른 크기를 들려준다
+    if (drag(soundSlider, SoundManager::GetSFXVolume(), SoundManager::SetSFXVolume)) SoundManager::PlaySFX("click");
+
+    if (musicSlider.dragging || soundSlider.dragging) return;
+    popupClose.Update();
+    if (popupClose.IsClicked() || InputManager::GetKeyDown(GLFW_KEY_ESCAPE)) {
+        SoundManager::PlaySFX("click");
+        settingsOpen = false;
+    }
+}
+
+void TitleScene::DrawSettings(int width, int height) {
+    const float w = static_cast<float>(width), h = static_cast<float>(height);
+    const float scale = h / kReferenceHeight;
+    const float textScale = scale / kTextSupersample;
+    const glm::vec4 brown(0.29f, 0.13f, 0.04f, 1.0f);
+
+    ui.Begin(width, height);
+    ui.DrawRect(glm::vec4(0.0f, 0.0f, w, h), glm::vec4(0.0f, 0.04f, 0.1f, 0.6f));
+    const glm::vec4 panel(w * 0.5f - kPopupWidth * 0.5f * scale, kPopupTop * scale, kPopupWidth * scale, kPopupHeight * scale);
+    ui.DrawImage(kSettingsPanelPath, panel);
+
+    const auto row = [&](VolumeSlider& slider, float volume, const char* onIcon, const char* offIcon, const char* label) {
+        const glm::vec4& g = slider.groove;
+        const float cy = g.y + g.w * 0.5f;
+        const float icon = 56.0f * scale;
+        ui.DrawImage(volume > 0.0f ? onIcon : offIcon, glm::vec4(panel.x + 64.0f * scale, cy - icon * 0.5f, icon, icon));
+        ui.DrawImage(label, glm::vec4(panel.x + 128.0f * scale, cy - 18.0f * scale, 120.0f * scale, 36.0f * scale));
+        ui.DrawImage(kSliderGroovePath, g);
+        if (volume > 0.0f) // 채움은 왼쪽부터 음량만큼만 잘라서 그린다 (오른쪽 끝은 손잡이가 덮는다)
+            ui.DrawImageRegion(kSliderFillPath, glm::vec4(g.x, g.y, g.z * volume, g.w), glm::vec4(0.0f, 0.0f, volume, 1.0f));
+        const float knob = 46.0f * scale * (slider.dragging ? 1.1f : 1.0f);
+        ui.DrawImage(kSliderKnobPath, glm::vec4(g.x + g.z * volume - knob * 0.5f, cy - knob * 0.5f, knob, knob));
+        const int percent = static_cast<int>(std::lround(volume * 100.0f));
+        if (percent != slider.shownPercent) {
+            TextTexture::Create(slider.percentText, std::to_string(percent) + "%", Pixels(22.0f), true);
+            slider.shownPercent = percent;
+        }
+        const Texture& t = slider.percentText;
+        if (t.IsLoaded()) {
+            const glm::vec2 size = glm::vec2(t.GetWidth(), t.GetHeight()) * textScale;
+            ui.DrawTexture(t, glm::vec4(g.x + g.z + 26.0f * scale, cy - size.y * 0.5f, size.x, size.y), brown);
+        }
+    };
+    row(musicSlider, SoundManager::GetBGMVolume(), kMusicOnPath, kMusicOffPath, kMusicLabelPath);
+    row(soundSlider, SoundManager::GetSFXVolume(), kSoundOnPath, kSoundOffPath, kSoundLabelPath);
+
+    popupClose.Draw(ui);
     ui.End();
 }

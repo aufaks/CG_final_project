@@ -28,6 +28,9 @@ public:
     void Update(float deltaTime) override;
     void Render(ShaderManager& shaders) const override; // "skinned" 셰이더가 Use된 상태에서 부른다
     void RenderProps(ShaderManager& shaders) const;     // 손에 든 영수증. "map" 셰이더로 그린다
+    // 머리에 쓴 집게리아 모자 모델 행렬 (월드). 모델은 바닥 중심이 원점, 높이 modelHeight가 +Y, 챙이 +Z인 OBJ.
+    // Head 뼈를 따라 움직인다. 모델이 없으면 false
+    bool GetHatMatrix(float modelHeight, glm::mat4& out) const;
 
     // 주문 받기. Idle일 때만 받는다 (한숨 쉬는 중이면 다 쉬고 나서 받는다).
     bool CanTakeOrder() const { return state == State::Idle; }
@@ -52,6 +55,8 @@ private:
     glm::mat4 modelOffset{ 1.0f }; // 모델 좌표 → 발 원점·키 height
     int rootNode = -1;
     int rightHandNode = -1;
+    int headNode = -1;
+    glm::mat4 headRestInverse{ 1.0f }; // Head 뼈의 바인드 자세 전역 행렬의 역행렬
 
     State state = State::Idle;
     float stateTime = 0.0f; // 현재 상태에 들어온 뒤 지난 시간

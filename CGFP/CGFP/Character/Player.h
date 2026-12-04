@@ -46,6 +46,14 @@ public:
     bool debugRestart = false;   // true면 debugClip을 처음부터 다시 튼다 (한 번 쓰고 false)
     float debugYawOffset = 0.0f; // 점검용: 몸만 이만큼(도) 더 돌린다. 전방 카메라로 옆모습을 찍을 때
     State GetState() const { return state; }
+    // 비어 있지 않으면 서 있을 때 Idle 대신 이 클립을 튼다 (컷신에서 뒤집개 쥐기: "HoldSpatula")
+    std::string idleClipOverride;
+    // 오른손에 쥔 뒤집개 모델 행렬 (월드). 모델은 손잡이 끝이 원점, 길이 modelLength가 +Y 방향인 OBJ.
+    // 손가락 뼈 위치로 주먹 가운데와 손가락 방향을 구해, 손잡이가 주먹을 관통하게 놓는다. 뼈가 없으면 false
+    bool GetRightHandGrip(float modelLength, glm::mat4& out) const;
+    // 머리에 쓴 집게리아 모자 모델 행렬 (월드). 모델은 바닥 중심이 원점, 높이 modelHeight가 +Y, 챙이 +Z인 OBJ.
+    // 몸통(Spine2 뼈)을 따라 움직인다. glTF 모델이 없으면 false
+    bool GetHatMatrix(float modelHeight, glm::mat4& out) const;
 
     Camera camera;
     InteractableObject* heldObject = nullptr;
@@ -82,11 +90,16 @@ private:
     };
     ArmRig arms[2];                     // [0] 왼팔, [1] 오른팔
     int footNodes[2] = { -1, -1 };      // LeftFoot, RightFoot
+    // 쥐기 클립: 재생 중이면 오른팔·손은 클립 자세를 그대로 쓴다 (AdjustArmPose가 덮어쓰지 않는다)
+    int gripNodes[7] = { -1, -1, -1, -1, -1, -1, -1 }; // RightHand, Index1, Middle1, Ring1, Index3, Middle3, Ring3
+    int hatNode = -1;                   // 모자가 따라가는 Spine2 (스폰지밥은 몸통이 곧 머리)
+    glm::mat4 hatNodeRestInverse{ 1.0f }; // 위 뼈의 바인드 자세 전역 행렬의 역행렬
     float walkStride = 0.0f;            // 걷기 클립에서 두 발의 앞뒤 최대 거리 (모델 공간)
     Animator animator;
     float walkClipSpeed = 1.0f; // Walk 클립 1배속일 때 발이 미끄러지지 않는 이동 속도(월드/초)
 
     glm::mat4 modelOffset{ 1.0f }; // 모델 좌표 → 발 원점·정면 +Z·키 height
+    float bodyHeight = 1.0f;       // LoadSkinnedModel에 준 키 (월드)
     float eyeHeight = 1.3f;
     float eyeForward = 0.0f; // 발 중심에서 얼굴 앞까지 수평 거리
     float firstPersonNear = 0.12f;
