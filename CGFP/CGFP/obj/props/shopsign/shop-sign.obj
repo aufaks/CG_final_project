@@ -1,0 +1,35 @@
+# Double-sided hanging shop sign, Y up, outside faces -Z
+mtllib shop-sign.mtl
+o ShopSign
+v 2.65 -1.10 -0.08
+v -2.65 -1.10 -0.08
+v -2.65 1.10 -0.08
+v 2.65 1.10 -0.08
+v -2.65 -1.10 0.08
+v 2.65 -1.10 0.08
+v 2.65 1.10 0.08
+v -2.65 1.10 0.08
+v -1.77 1.10 0
+v -1.53 1.10 0
+v 0.02 2.35 0
+v -0.18 2.36 0
+v 1.53 1.10 0
+v 1.77 1.10 0
+v 0.18 2.36 0
+v -0.02 2.35 0
+vt 0 0
+vt 1 0
+vt 1 1
+vt 0 1
+usemtl Closed
+f 1/1 2/2 3/3 4/4
+usemtl Open
+f 5/1 6/2 7/3 8/4
+usemtl Edge
+f 2 1 6 5
+f 6 1 4 7
+f 4 3 8 7
+f 2 5 8 3
+usemtl Cord
+f 10 9 12 11
+f 14 13 16 15

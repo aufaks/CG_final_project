@@ -128,6 +128,8 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
 
     struct FaceIndex { int position, uv, normal; };
     std::vector<FaceIndex> face;
+    constexpr const char* shopSignGlassPart = "__shop_sign_glass";
+    std::vector<MeshVertex> shopSignGlassVertices;
     std::vector<MeshVertex> kitchenHallDoorVertices;
     std::vector<MeshVertex> kitchenStorageDoorVertices;
     std::vector<MeshVertex> kitchenOfficeDoorVertices;
@@ -190,6 +192,8 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
                 const FaceIndex tri[3] = { face[0], face[i], face[i + 1] };
                 const glm::vec3& a = positions[tri[0].position];
                 const glm::vec3 centroid = (a + positions[tri[1].position] + positions[tri[2].position]) / 3.0f;
+                auto& triangleBucket = krustyKrab && KrustyKrabRules::ShopSignWindow(currentMaterial, centroid)
+                    ? shopSignGlassVertices : *bucket;
                 const bool kitchenHallDoor = krustyKrab && KrustyKrabRules::HallDoor(currentMaterial, centroid);
                 const bool kitchenStorageDoor = krustyKrab && KrustyKrabRules::StorageDoor(currentMaterial);
                 const bool kitchenOfficeDoor = krustyKrab && KrustyKrabRules::OfficeDoor(currentMaterial, centroid);
@@ -205,7 +209,7 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
                     if (krustyKrab) v.position.y += KrustyKrabRules::WarehouseHeightAdjustment(currentMaterial);
                     v.normal = index.normal >= 0 ? normals[index.normal] : faceNormal;
                     if (index.uv >= 0) v.uv = uvs[index.uv];
-                    if (!hiddenClutter) bucket->push_back(v);
+                    if (!hiddenClutter) triangleBucket.push_back(v);
                     if (kitchenHallDoor) kitchenHallDoorVertices.push_back(v);
                     if (kitchenStorageDoor) kitchenStorageDoorVertices.push_back(v);
                     if (kitchenOfficeDoor) kitchenOfficeDoorVertices.push_back(v);
@@ -241,6 +245,10 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
         kitchenOfficeDoorMesh->Upload(kitchenOfficeDoorVertices, indices);
     }
 
+    if (!shopSignGlassVertices.empty()) {
+        buckets.emplace(shopSignGlassPart, std::move(shopSignGlassVertices));
+        materialOrder.push_back(shopSignGlassPart);
+    }
     parts.clear();
     for (const std::string& name : materialOrder) {
         std::vector<MeshVertex>& vertices = buckets[name];
@@ -254,7 +262,8 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
         part.mesh->Upload(vertices, indices);
         part.center = (part.mesh->GetBoundsMin() + part.mesh->GetBoundsMax()) * 0.5f;
 
-        const auto material = materials.find(name);
+        const bool shopSignGlass = name == shopSignGlassPart;
+        const auto material = materials.find(shopSignGlass ? "Glass1Mtl" : name);
         if (material != materials.end()) {
             part.color = material->second.color;
             part.opacity = glm::clamp(material->second.opacity, 0.0f, 1.0f);
@@ -269,6 +278,7 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
         }
         // 튀김기 텍스처 자체가 어두운 회색이므로 MTL의 낮은 Kd를 다시 곱하지 않는다.
         if (krustyKrab && name == "Frier1Mtl" && part.texture) part.color = glm::vec3(1.0f);
+        if (shopSignGlass) part.opacity = 0.26f;
         part.transparent = part.opacity < 0.999f;
         part.cullBackFaces = krustyKrab && name == "Kktable1Mtl"; // 테이블 윗면이 겹쳐 깜빡이는 것을 막는다
         parts.push_back(std::move(part));

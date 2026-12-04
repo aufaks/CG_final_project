@@ -4,6 +4,7 @@
 #include "Cooking/Plate.h"
 #include "Object/Door.h"
 #include "Object/TrashBin.h"
+#include "Object/ShopSign.h"
 #include "Scene/KrustyKrabLayout.h"
 
 #include <cassert>
@@ -61,6 +62,47 @@ private:
 };
 
 int main() {
+    // 영업 표지판은 안쪽에서 열고, 마감 시각에 자동으로 닫힌다.
+    {
+        DayManager day;
+        Player player;
+        InteractionSystem interactions;
+        auto sign = std::make_unique<ShopSign>(std::make_unique<Model>(), glm::mat4(1.0f), day);
+        auto* signPtr = sign.get();
+        interactions.Add(std::move(sign));
+        const auto pressE = [&] {
+            interactKey = true;
+            interactions.Update(player, true, 1.5f);
+            interactKey = false;
+        };
+
+        player.camera.position = glm::vec3(0, 0, -1);
+        player.camera.yaw = 90.0f;
+        pressE();
+        day.Update(60);
+        assert(!day.IsOpen() && day.GetClockText() == "AM 09:00");
+        assert(signPtr->GetMatrix() == glm::mat4(1.0f));
+
+        player.camera.position.z = 1.0f;
+        player.camera.yaw = -90.0f;
+        pressE();
+        assert(day.IsOpen() && signPtr->GetMatrix()[2].z < -0.99f);
+        day.Update(30);
+        assert(day.GetClockText() == "AM 10:00");
+
+        pressE();
+        assert(day.IsOpen() && signPtr->GetMatrix()[2].z < -0.99f);
+        assert(interactions.Focused() == nullptr);
+        day.Open();
+        day.Update(DayManager::kShiftSeconds - 30.0);
+        assert(!day.IsOpen() && day.IsFinished() && day.GetClockText() == "PM 09:00");
+        assert(signPtr->GetMatrix() == glm::mat4(1.0f));
+
+        pressE();
+        day.Update(60);
+        assert(!day.IsOpen() && day.GetClockText() == "PM 09:00");
+    }
+
     // 벽 뒤의 오브젝트와 트레이 내용물은 선택할 수 없고 벽 앞의 대상은 집을 수 있다.
     {
         Player player;

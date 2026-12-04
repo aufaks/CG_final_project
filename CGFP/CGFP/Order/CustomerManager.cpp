@@ -66,11 +66,11 @@ float CustomerManager::RandomRange(float minValue, float maxValue) {
     return std::uniform_real_distribution<float>(minValue, maxValue)(random);
 }
 
-void CustomerManager::Update(float deltaTime) {
+void CustomerManager::Update(float deltaTime, bool acceptNewCustomers) {
     if (!ready) return;
 
     // 테이블의 팀 + 줄·주문 중인 팀이 maxTeams 미만일 때만 다음 손님 시계가 흐른다
-    if (GetTeamCount() < maxTeams) {
+    if (acceptNewCustomers && GetTeamCount() < maxTeams) {
         spawnTimer -= deltaTime;
         if (spawnTimer <= 0.0f) {
             Spawn();

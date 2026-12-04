@@ -9,9 +9,19 @@ public:
     static constexpr int kCloseMinute = 21 * 60;
     static constexpr double kShiftSeconds = 6 * 60;
 
+    bool IsOpen() const { return open; }
+    bool IsFinished() const { return elapsedSeconds >= kShiftSeconds; }
+
+    bool CanOpen() const { return !open && !IsFinished(); }
+    void Open() {
+        if (CanOpen()) open = true;
+    }
+
     void Update(double deltaSeconds) {
+        if (!open) return;
         elapsedSeconds = std::clamp(elapsedSeconds + deltaSeconds, 0.0, kShiftSeconds);
         timeLeft = static_cast<float>(kShiftSeconds - elapsedSeconds);
+        if (IsFinished()) open = false;
     }
 
     float GetOutdoorNightBlend() const {
@@ -47,4 +57,5 @@ private:
     }
 
     double elapsedSeconds = 0.0;
+    bool open = false;
 };

@@ -1,0 +1,13 @@
+newmtl Closed
+Kd 1 1 1
+map_Kd closed.png
+
+newmtl Open
+Kd 1 1 1
+map_Kd open.png
+
+newmtl Edge
+Kd 0.20 0.12 0.09
+
+newmtl Cord
+Kd 0.74 0.55 0.33

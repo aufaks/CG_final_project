@@ -17,6 +17,7 @@ inline const glm::vec3 kSpawnFeetInObj(-2576.7f, kFloorY, 2609.0f);
 inline constexpr float kSpawnYaw = -90.0f;
 inline const glm::vec3 kSquidwardFeetInObj(-2576.7f, -125.0f, 2595.4f);
 inline constexpr float kSquidwardYaw = 180.0f;
+inline const glm::vec3 kShopSignPosition(-2564.9f, -118.3f, 2554.65f);
 inline const glm::vec3 kEntranceInObj(-2576.7f, kFloorY, 2557.5f);
 inline const glm::vec3 kCounterFrontInObj(-2576.7f, kFloorY, 2589.6f);
 inline constexpr float kSeatTopY = -122.45f;

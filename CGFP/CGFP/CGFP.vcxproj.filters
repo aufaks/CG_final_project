@@ -197,6 +197,9 @@
     <ClInclude Include="Object\CollisionWorld.h">
       <Filter>오브젝트</Filter>
     </ClInclude>
+    <ClInclude Include="Object\ShopSign.h">
+      <Filter>오브젝트</Filter>
+    </ClInclude>
     <ClInclude Include="Object\TrashBin.h">
       <Filter>오브젝트</Filter>
     </ClInclude>

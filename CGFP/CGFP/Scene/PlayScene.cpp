@@ -12,6 +12,7 @@
 #include "Object/PickupObject.h"
 #include "Object/Ray.h"
 #include "Object/TrashBin.h"
+#include "Object/ShopSign.h"
 #include "Render/ResourceManager.h"
 #include "Scene/KrustyKrabLayout.h"
 #include "Scene/SceneManager.h"
@@ -304,6 +305,11 @@ void PlayScene::LoadMap() {
         collisions.AddDropObstacle(bin->GetWorldCollider());
         interactions.Add(std::move(bin));
     }
+    auto signModel = std::make_unique<Model>();
+    if (signModel->LoadObj("obj/props/shopsign/shop-sign.obj")) {
+        interactions.Add(std::make_unique<ShopSign>(
+            std::move(signModel), glm::translate(mapMatrix, kShopSignPosition), dayManager));
+    }
     SetupIngredientBoxes();
     SetupTrayStack();
     SetupCupStack();
@@ -452,7 +458,7 @@ void PlayScene::Update(float deltaTime) {
         pendingPlate = false;
     }
     orderManager.Update(deltaTime);
-    if (map) customerManager.Update(deltaTime);
+    if (map) customerManager.Update(deltaTime, dayManager.IsOpen());
     if (squidwardLoaded) squidward.Update(deltaTime);
 }
 
@@ -597,6 +603,11 @@ void PlayScene::Render() {
     useShader("map");
     player.Render(shaders); // glTF 모델을 쓰면 아무것도 안 그린다
     if (squidwardLoaded) squidward.RenderProps(shaders); // 손에 든 영수증
+    // 표지판을 먼저 그리고 맵의 반투명 현관 옆 유리창를 그 위로 합성한다.
+    for (const auto& object : interactions.Objects()) {
+        if (const auto* sign = dynamic_cast<ShopSign*>(object.get()))
+            sign->GetModel().Draw(shaders, sign->GetMatrix(), camera.position);
+    }
     map->Draw(shaders, mapMatrix, camera.position);
     const bool holdingSpatula = spatulaPickup && player.heldObject == spatulaPickup;
     const Model* spatula = spatulaPickup ? &spatulaPickup->GetModel() : nullptr;
@@ -657,16 +668,18 @@ void PlayScene::Render() {
     const auto* focusedPickup = dynamic_cast<PickupObject*>(focusedObject);
     const auto* focusedStack = dynamic_cast<TrayStack*>(focusedObject);
     const auto* focusedBin = dynamic_cast<TrashBin*>(focusedObject);
+    const auto* focusedSign = dynamic_cast<ShopSign*>(focusedObject);
     const Mesh* outlineMesh = focusedDoor ? focusedDoor->GetOutlineMesh() : (focusedBox ? focusedBox->mesh : nullptr);
     const Model* outlineModel = focusedPickup ? &focusedPickup->GetModel() :
-        (focusedStack ? &focusedStack->GetModel() : (focusedBin ? &focusedBin->GetModel() : nullptr));
+        (focusedStack ? &focusedStack->GetModel() : (focusedBin ? &focusedBin->GetModel() :
+            (focusedSign ? &focusedSign->GetModel() : nullptr)));
     if (outlineMesh || outlineModel) {
         shaders.Use("outline");
         shaders.SetMat4("uProjection", projection);
         shaders.SetMat4("uView", view);
         const glm::mat4 outlinedMatrix = focusedPickup ? focusedPickup->GetMatrix() :
             (focusedStack ? focusedStack->GetMatrix() : (focusedBin ? focusedBin->GetMatrix() :
-                (focusedBox ? focusedBox->transform.GetMatrix() : mapMatrix)));
+                (focusedSign ? focusedSign->GetMatrix() : (focusedBox ? focusedBox->transform.GetMatrix() : mapMatrix))));
 
         const auto drawOutlineGeometry = [&](const glm::mat4& matrix) {
             shaders.SetMat4("uModel", matrix);

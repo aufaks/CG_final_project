@@ -4,6 +4,10 @@
 
 // 집게리아 원본 OBJ의 문과 교체할 조리도구를 구분한다.
 struct KrustyKrabRules {
+    static bool ShopSignWindow(const std::string& material, const glm::vec3& center) {
+        return material == "Glass1Mtl" && center.x > -2569.2f && center.x <= -2535.9f &&
+            center.z >= 2553.7f && center.z <= 2554.1f;
+    }
     static bool HallDoor(const std::string& material, const glm::vec3& center) {
         return material == "Door1Mtl" && center.x >= -2593.2f && center.x <= -2586.9f &&
             center.z >= 2600.2f && center.z <= 2601.7f;
