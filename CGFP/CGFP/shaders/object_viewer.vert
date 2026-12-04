@@ -1,4 +1,5 @@
 #version 330 core
+invariant gl_Position;
 
 layout (location = 0) in vec3 aPosition;
 layout (location = 1) in vec3 aNormal;
@@ -10,10 +11,12 @@ uniform mat4 uProjection;
 
 out vec3 vNormal;
 out vec2 vUV;
+out vec3 vWorldPosition;
 
 void main()
 {
     vNormal = mat3(transpose(inverse(uModel))) * aNormal;
     vUV = aUV;
+    vWorldPosition = (uModel * vec4(aPosition, 1.0)).xyz;
     gl_Position = uProjection * uView * uModel * vec4(aPosition, 1.0);
 }

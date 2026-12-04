@@ -2,6 +2,7 @@
 
 in vec3 vNormal;
 in vec2 vUV;
+in vec3 vWorldPosition;
 
 uniform vec3 uColor;
 uniform vec3 uLightDirection;
@@ -12,7 +13,18 @@ uniform bool uUseTexture;
 uniform bool uUnlit; // 조명 없이 텍스처·색 그대로 (빌보드 아이콘). 쓴 뒤 false로 되돌린다
 uniform float uFillTop; // uUnlit일 때만: 텍스처 세로 좌표가 이보다 위인 픽셀은 버린다 (1 = 다 그림). 남은 시간 표시용
 
+uniform float uOutdoorNightBlend;
+uniform vec3 uMainInteriorMin;
+uniform vec3 uMainInteriorMax;
+uniform vec3 uStorageInteriorMin;
+uniform vec3 uStorageInteriorMax;
+
 out vec4 FragColor;
+
+bool insideRoom(vec3 lower, vec3 upper)
+{
+    return all(greaterThanEqual(vWorldPosition, lower)) && all(lessThanEqual(vWorldPosition, upper));
+}
 
 void main()
 {
@@ -34,6 +46,11 @@ void main()
         // 투명한 픽셀은 깊이도 쓰지 않게 버린다 (뒤의 손님·벽이 네모로 가려지지 않게)
         if (albedo.a * uOpacity < 0.05 || vUV.y > uFillTop) discard;
         illumination = vec3(1.0);
+    }
+    if (!uUnlit && uOutdoorNightBlend > 0.0 &&
+        !insideRoom(uMainInteriorMin, uMainInteriorMax) &&
+        !insideRoom(uStorageInteriorMin, uStorageInteriorMax)) {
+        illumination *= mix(vec3(1.0), vec3(0.24, 0.34, 0.48), uOutdoorNightBlend);
     }
     FragColor = vec4(uColor * albedo.rgb * illumination, albedo.a * uOpacity);
 }

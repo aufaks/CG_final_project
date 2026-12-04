@@ -15,6 +15,7 @@ uniform mat4 uProjection;
 
 out vec3 vNormal;
 out vec2 vUV;
+out vec3 vWorldPosition;
 
 void main()
 {
@@ -23,5 +24,7 @@ void main()
     mat4 model = uModel * skin;
     vNormal = mat3(transpose(inverse(model))) * aNormal;
     vUV = aUV;
-    gl_Position = uProjection * uView * model * vec4(aPosition, 1.0);
+    vec4 worldPosition = model * vec4(aPosition, 1.0);
+    vWorldPosition = worldPosition.xyz;
+    gl_Position = uProjection * uView * worldPosition;
 }

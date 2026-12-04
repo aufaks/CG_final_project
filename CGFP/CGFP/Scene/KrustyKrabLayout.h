@@ -8,6 +8,11 @@ namespace KrustyKrabLayout {
 inline constexpr const char* kMapPath = "obj/imported/krusty-krab-interior/Krusty_Krab_Interior.obj";
 inline constexpr float kMapDisplayScale = 600.0f;
 inline constexpr float kFloorY = -125.5f;
+// 실내 조명 범위. 홀·주방·사장실은 본관 범위를, 뒤쪽 창고는 별도 범위를 사용한다.
+inline const glm::vec3 kMainInteriorMin(-2622.4f, -126.0f, 2553.5f);
+inline const glm::vec3 kMainInteriorMax(-2531.0f, -109.9f, 2630.1f);
+inline const glm::vec3 kStorageInteriorMin(-2607.6f, -126.0f, 2629.7f);
+inline const glm::vec3 kStorageInteriorMax(-2547.2f, -109.9f, 2689.0f);
 inline const glm::vec3 kSpawnFeetInObj(-2576.7f, kFloorY, 2609.0f);
 inline constexpr float kSpawnYaw = -90.0f;
 inline const glm::vec3 kSquidwardFeetInObj(-2576.7f, -125.0f, 2595.4f);

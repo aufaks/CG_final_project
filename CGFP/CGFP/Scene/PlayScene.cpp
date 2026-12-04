@@ -21,6 +21,7 @@
 #include <fstream>
 #include <cmath>
 #include <iostream>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -109,11 +110,14 @@ bool ContainsXZ(const Collider& box, const glm::vec3& point, float radius) {
 }
 
 const glm::vec3 kClearColor(0.12f, 0.27f, 0.39f);
+const glm::vec3 kNightClearColor(0.015f, 0.035f, 0.085f);
 const glm::vec3 kLightDirection(-0.5f, -1.0f, -0.6f);
 } // namespace
 
 void PlayScene::Enter() {
     wallet = {};
+    dayManager = {};
+    lastClockUpdate = glfwGetTime();
     player.camera.fovDegrees = 55.0f;
     player.camera.farPlane = 250.0f;
     if (!player.LoadSkinnedModel(kPlayerGltfPath, kPlayerHeight) &&
@@ -378,6 +382,9 @@ void PlayScene::SetupCollisions() {
 }
 
 void PlayScene::Update(float deltaTime) {
+    const double now = glfwGetTime();
+    const double clockDelta = now - lastClockUpdate;
+    lastClockUpdate = now;
     if (InputManager::GetKeyDown(GLFW_KEY_ESCAPE)) {
         if (paused) {
             paused = false;
@@ -411,6 +418,9 @@ void PlayScene::Update(float deltaTime) {
     if (!loadAttempted) { // 실패해도 매 프레임 다시 읽지 않는다
         loadAttempted = true;
         LoadMap();
+        lastClockUpdate = glfwGetTime();
+    } else if (map) {
+        dayManager.Update(clockDelta);
     }
 
     if (!captureDir.empty()) UpdateCapture(deltaTime);
@@ -542,7 +552,9 @@ void PlayScene::DispenseIngredient(IngredientType type) {
 }
 
 void PlayScene::Render() {
-    glClearColor(kClearColor.r, kClearColor.g, kClearColor.b, 1.0f);
+    const float nightBlend = dayManager.GetOutdoorNightBlend();
+    const glm::vec3 clearColor = glm::mix(kClearColor, kNightClearColor, nightBlend);
+    glClearColor(clearColor.r, clearColor.g, clearColor.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     if (!map) {
         if (paused && InputManager::GetWindow()) {
@@ -568,6 +580,11 @@ void PlayScene::Render() {
         shaders.SetMat4("uView", view);
         shaders.SetVec3("uLightDirection", glm::normalize(kLightDirection));
         shaders.SetBool("uReferenceLighting", true);
+        shaders.SetFloat("uOutdoorNightBlend", nightBlend);
+        shaders.SetVec3("uMainInteriorMin", MapToWorld(kMainInteriorMin));
+        shaders.SetVec3("uMainInteriorMax", MapToWorld(kMainInteriorMax));
+        shaders.SetVec3("uStorageInteriorMin", MapToWorld(kStorageInteriorMin));
+        shaders.SetVec3("uStorageInteriorMax", MapToWorld(kStorageInteriorMax));
         shaders.SetInt("uTexture", 0);
     };
 
@@ -667,12 +684,15 @@ void PlayScene::Render() {
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glDepthMask(GL_FALSE);
         glDepthFunc(GL_LEQUAL);
+        // 같은 표면을 그린 깊이 값의 반올림 오차로 스텐실에 구멍이 생기지 않게 한다.
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-0.5f, -1.0f);
         drawOutlineGeometry(outlinedMatrix);
+        glDisable(GL_POLYGON_OFFSET_FILL);
 
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glStencilFunc(GL_NOTEQUAL, 1, 0xFF);
         glStencilMask(0x00);
-        glDisable(GL_DEPTH_TEST);
         const glm::vec3 boundsMin = outlineModel ? outlineModel->GetBoundsMin() : outlineMesh->GetBoundsMin();
         const glm::vec3 boundsMax = outlineModel ? outlineModel->GetBoundsMax() : outlineMesh->GetBoundsMax();
         const glm::vec3 center = (boundsMin + boundsMax) * 0.5f;
@@ -681,7 +701,6 @@ void PlayScene::Render() {
             glm::translate(glm::mat4(1.0f), -center);
         drawOutlineGeometry(expanded);
 
-        glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LESS);
         glDepthMask(GL_TRUE);
         glStencilMask(0xFF);
@@ -704,7 +723,7 @@ void PlayScene::Render() {
     }
 
     DrawOrderTickets(width, height);
-    DrawMoney(width, height);
+    DrawShiftHud(width, height);
     if (player.IsFirstPerson()) DrawCrosshair(width, height);
     if (paused) pauseMenu.Draw(ui, width, height);
     if (captureSaveThisFrame) SaveCapture(width, height);
@@ -794,36 +813,49 @@ void PlayScene::DrawCrosshair(int width, int height) {
     ui.End();
 }
 
-void PlayScene::DrawMoney(int width, int height) {
+void PlayScene::DrawShiftHud(int width, int height) {
     const float scale = std::min(width / 1280.0f, height / kUIReferenceHeight);
     constexpr float glyphWidth = 21.0f;
     constexpr float glyphHeight = 28.0f;
-    constexpr float atlasCell = 1.0f / 12.0f;
+    constexpr std::string_view glyphs = "0123456789,$AMP:";
+    constexpr float atlasCell = 1.0f / static_cast<float>(glyphs.size());
     std::string amount = std::to_string(GetMoney());
     for (int i = static_cast<int>(amount.size()) - 3; i > 0; i -= 3)
         amount.insert(static_cast<size_t>(i), 1, ',');
     amount.insert(amount.begin(), '$');
 
     const float panelWidth = (78.0f + glyphWidth * static_cast<float>(amount.size())) * scale;
-    const glm::vec4 rect(width - 24.0f * scale - panelWidth, 16.0f * scale, panelWidth, 48.0f * scale);
+    const float right = width - 24.0f * scale;
+    const glm::vec4 clockRect(right - 156.0f * scale, 16.0f * scale, 156.0f * scale, 34.0f * scale);
+    const glm::vec4 rect(right - panelWidth, clockRect.y + clockRect.w + 8.0f * scale, panelWidth, 48.0f * scale);
     const glm::vec4 ink(0.12f, 0.25f, 0.16f, 1.0f);
 
+    const auto drawCard = [&](const glm::vec4& panel) {
+        ui.DrawImage(kTicketCardPath, panel + glm::vec4(4.0f, 4.0f, 0.0f, 0.0f) * scale, kTicketShadowColor);
+        ui.DrawImage(kTicketCardPath, panel, glm::vec4(1.0f, 0.98f, 0.85f, 1.0f));
+    };
+    const auto drawText = [&](std::string_view text, float x, float y, float glyphScale) {
+        for (char glyph : text) {
+            const auto cell = glyphs.find(glyph);
+            if (cell != std::string_view::npos) {
+                ui.DrawImageRegion("ui/money_digits.png",
+                    glm::vec4(x, y, glyphWidth * glyphScale, glyphHeight * glyphScale),
+                    glm::vec4(static_cast<float>(cell) * atlasCell, 0.0f, atlasCell, 1.0f), ink);
+            }
+            x += glyphWidth * glyphScale * (glyph == ' ' ? 0.45f : 1.0f);
+        }
+    };
+
     ui.Begin(width, height);
-    ui.DrawImage(kTicketCardPath, rect + glm::vec4(4.0f, 4.0f, 0.0f, 0.0f) * scale, kTicketShadowColor);
-    ui.DrawImage(kTicketCardPath, rect, glm::vec4(1.0f, 0.98f, 0.85f, 1.0f));
+    drawCard(clockRect);
+    drawText(dayManager.GetClockText(), clockRect.x + 14.0f * scale, clockRect.y + 6.0f * scale, 0.8f * scale);
+    drawCard(rect);
     ui.DrawImage("obj/imported/krusty-krab-interior/Dollar2_diff.png",
         glm::vec4(rect.x + 12.0f * scale, rect.y + 12.0f * scale, 48.0f * scale, 24.0f * scale));
     ui.DrawRect(glm::vec4(rect.x + 67.0f * scale, rect.y + 11.0f * scale, 2.0f * scale, 26.0f * scale),
         glm::vec4(0.57f, 0.68f, 0.51f, 1.0f));
 
-    float x = rect.x + 73.0f * scale;
-    for (char glyph : amount) {
-        const int cell = glyph == '$' ? 11 : (glyph == ',' ? 10 : glyph - '0');
-        ui.DrawImageRegion("ui/money_digits.png",
-            glm::vec4(x, rect.y + 10.0f * scale, glyphWidth * scale, glyphHeight * scale),
-            glm::vec4(cell * atlasCell, 0.0f, atlasCell, 1.0f), ink);
-        x += glyphWidth * scale;
-    }
+    drawText(amount, rect.x + 73.0f * scale, rect.y + 10.0f * scale, scale);
     ui.End();
 }
 

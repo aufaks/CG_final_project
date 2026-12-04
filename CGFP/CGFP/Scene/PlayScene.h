@@ -6,6 +6,7 @@
 #include "Cooking/Ingredient.h"
 #include "Character/Squidward.h"
 #include "Order/CustomerManager.h"
+#include "Order/DayManager.h"
 #include "Order/OrderManager.h"
 #include "Render/Model.h"
 #include "Render/UI.h"
@@ -46,7 +47,7 @@ private:
     void DispenseIngredient(IngredientType type);
     glm::vec3 MapToWorld(const glm::vec3& objPosition) const; // 맵 OBJ 좌표 → 월드 좌표
     void DrawOrderTickets(int width, int height);
-    void DrawMoney(int width, int height);
+    void DrawShiftHud(int width, int height);
     void DrawCrosshair(int width, int height);
     // 점검용 캡처 모드: 환경 변수 CGFP_CAPTURE=<폴더>로 실행하면 플레이어를 앞·뒤에서 정해 둔 자세로 찍어
     // <폴더>/player_*.ppm으로 저장하고 종료한다 (팔 자세 같은 걸 실제 렌더링으로 확인할 때)
@@ -68,6 +69,8 @@ private:
     Squidward squidward;
     OrderManager orderManager;
     Wallet wallet;
+    DayManager dayManager;
+    double lastClockUpdate = 0.0;
     CustomerManager customerManager;
     UI ui;
     PauseMenu pauseMenu;
