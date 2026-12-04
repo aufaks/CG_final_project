@@ -71,6 +71,21 @@ void UI::DrawImageBottom(const std::string& path, const glm::vec4& rect, float b
     DrawQuad(part, glm::vec4(0.0f, 0.0f, 1.0f, bottomRatio), color, texture != nullptr);
 }
 
+void UI::DrawHudText(std::string_view text, float x, float y, float scale, const glm::vec4& color) {
+    constexpr std::string_view glyphs = "0123456789,$AMP:Day";
+    constexpr float atlasCell = 1.0f / static_cast<float>(glyphs.size());
+    const float width = 21.0f * scale;
+    const float height = 28.0f * scale;
+    for (char glyph : text) {
+        const auto cell = glyphs.find(glyph);
+        if (cell != std::string_view::npos) {
+            DrawImageRegion("ui/money_digits.png", glm::vec4(x, y, width, height),
+                glm::vec4(static_cast<float>(cell) * atlasCell, 0.0f, atlasCell, 1.0f), color);
+        }
+        x += width * (glyph == ' ' ? 0.45f : 1.0f);
+    }
+}
+
 void UI::DrawRect(const glm::vec4& rect, const glm::vec4& color) {
     DrawQuad(rect, glm::vec4(0.0f, 0.0f, 1.0f, 1.0f), color, false);
 }

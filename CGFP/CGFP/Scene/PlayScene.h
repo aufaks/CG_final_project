@@ -23,6 +23,7 @@ class PickupObject;
 
 class PlayScene : public Scene {
 public:
+    explicit PlayScene(int day = DayManager::kFirstDay, Wallet carriedWallet = {});
     void Enter() override;
     void Exit() override;
     void Update(float deltaTime) override;
@@ -69,6 +70,7 @@ private:
     Squidward squidward;
     OrderManager orderManager;
     Wallet wallet;
+    const std::int64_t openingBalance;
     DayManager dayManager;
     double lastClockUpdate = 0.0;
     CustomerManager customerManager;

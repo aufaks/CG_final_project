@@ -16,13 +16,14 @@
 #include "Render/ResourceManager.h"
 #include "Scene/KrustyKrabLayout.h"
 #include "Scene/SceneManager.h"
+#include "Scene/EndingScene.h"
 #include "Scene/TitleScene.h"
 
 #include <algorithm>
 #include <fstream>
 #include <cmath>
 #include <iostream>
-#include <string_view>
+
 #include <vector>
 
 namespace {
@@ -115,9 +116,12 @@ const glm::vec3 kNightClearColor(0.015f, 0.035f, 0.085f);
 const glm::vec3 kLightDirection(-0.5f, -1.0f, -0.6f);
 } // namespace
 
+PlayScene::PlayScene(int day, Wallet carriedWallet)
+    : wallet(carriedWallet), openingBalance(wallet.GetBalance()) {
+    dayManager.day = std::clamp(day, DayManager::kFirstDay, DayManager::kLastDay);
+}
+
 void PlayScene::Enter() {
-    wallet = {};
-    dayManager = {};
     lastClockUpdate = glfwGetTime();
     player.camera.fovDegrees = 55.0f;
     player.camera.farPlane = 250.0f;
@@ -388,6 +392,14 @@ void PlayScene::SetupCollisions() {
 }
 
 void PlayScene::Update(float deltaTime) {
+    const int dayOffset = static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_RIGHT)) -
+        static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_LEFT));
+    const int requestedDay = dayManager.day + dayOffset;
+    if (sceneManager && dayOffset != 0 && requestedDay >= DayManager::kFirstDay && requestedDay <= DayManager::kLastDay) {
+        sceneManager->ChangeScene(std::make_unique<PlayScene>(requestedDay, wallet));
+        return;
+    }
+
     const double now = glfwGetTime();
     const double clockDelta = now - lastClockUpdate;
     lastClockUpdate = now;
@@ -427,6 +439,11 @@ void PlayScene::Update(float deltaTime) {
         lastClockUpdate = glfwGetTime();
     } else if (map) {
         dayManager.Update(clockDelta);
+        if (dayManager.IsFinished() && sceneManager) {
+            sceneManager->ChangeScene(std::make_unique<EndingScene>(
+                dayManager.day, wallet.GetBalance() - openingBalance, dayManager.quota, wallet));
+            return;
+        }
     }
 
     if (!captureDir.empty()) UpdateCapture(deltaTime);
@@ -829,13 +846,7 @@ void PlayScene::DrawCrosshair(int width, int height) {
 void PlayScene::DrawShiftHud(int width, int height) {
     const float scale = std::min(width / 1280.0f, height / kUIReferenceHeight);
     constexpr float glyphWidth = 21.0f;
-    constexpr float glyphHeight = 28.0f;
-    constexpr std::string_view glyphs = "0123456789,$AMP:Day";
-    constexpr float atlasCell = 1.0f / static_cast<float>(glyphs.size());
-    std::string amount = std::to_string(GetMoney());
-    for (int i = static_cast<int>(amount.size()) - 3; i > 0; i -= 3)
-        amount.insert(static_cast<size_t>(i), 1, ',');
-    amount.insert(amount.begin(), '$');
+    const std::string amount = Wallet::FormatAmount(GetMoney());
 
     const float panelWidth = (78.0f + glyphWidth * static_cast<float>(amount.size())) * scale;
     const float right = width - 24.0f * scale;
@@ -853,30 +864,18 @@ void PlayScene::DrawShiftHud(int width, int height) {
         ui.DrawImage(kTicketCardPath, panel + glm::vec4(4.0f, 4.0f, 0.0f, 0.0f) * scale, kTicketShadowColor);
         ui.DrawImage(kTicketCardPath, panel, glm::vec4(1.0f, 0.98f, 0.85f, 1.0f));
     };
-    const auto drawText = [&](std::string_view text, float x, float y, float glyphScale) {
-        for (char glyph : text) {
-            const auto cell = glyphs.find(glyph);
-            if (cell != std::string_view::npos) {
-                ui.DrawImageRegion("ui/money_digits.png",
-                    glm::vec4(x, y, glyphWidth * glyphScale, glyphHeight * glyphScale),
-                    glm::vec4(static_cast<float>(cell) * atlasCell, 0.0f, atlasCell, 1.0f), ink);
-            }
-            x += glyphWidth * glyphScale * (glyph == ' ' ? spaceAdvance : 1.0f);
-        }
-    };
-
     ui.Begin(width, height);
     drawCard(dayRect);
-    drawText(dayText, dayRect.x + 14.0f * scale, dayRect.y + 6.0f * scale, clockGlyphScale);
+    ui.DrawHudText(dayText, dayRect.x + 14.0f * scale, dayRect.y + 6.0f * scale, clockGlyphScale, ink);
     drawCard(clockRect);
-    drawText(dayManager.GetClockText(), clockRect.x + 14.0f * scale, clockRect.y + 6.0f * scale, clockGlyphScale);
+    ui.DrawHudText(dayManager.GetClockText(), clockRect.x + 14.0f * scale, clockRect.y + 6.0f * scale, clockGlyphScale, ink);
     drawCard(rect);
     ui.DrawImage("obj/imported/krusty-krab-interior/Dollar2_diff.png",
         glm::vec4(rect.x + 12.0f * scale, rect.y + 12.0f * scale, 48.0f * scale, 24.0f * scale));
     ui.DrawRect(glm::vec4(rect.x + 67.0f * scale, rect.y + 11.0f * scale, 2.0f * scale, 26.0f * scale),
         glm::vec4(0.57f, 0.68f, 0.51f, 1.0f));
 
-    drawText(amount, rect.x + 73.0f * scale, rect.y + 10.0f * scale, scale);
+    ui.DrawHudText(amount, rect.x + 73.0f * scale, rect.y + 10.0f * scale, scale, ink);
     ui.End();
 }
 

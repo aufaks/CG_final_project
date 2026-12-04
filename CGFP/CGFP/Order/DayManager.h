@@ -5,6 +5,8 @@
 // 하루·할당량: Day 번호, 영업 시간 타이머, 오늘 매출, 할당량
 class DayManager {
 public:
+    static constexpr int kFirstDay = 1;
+    static constexpr int kLastDay = 7;
     static constexpr int kOpenMinute = 9 * 60;
     static constexpr int kCloseMinute = 21 * 60;
     static constexpr double kShiftSeconds = 6 * 60;
@@ -46,10 +48,10 @@ public:
         return text;
     }
 
-    int day = 1;
+    int day = kFirstDay;
     float timeLeft = static_cast<float>(kShiftSeconds);
     int sales = 0;
-    int quota = 0;
+    int quota = 50;
 
 private:
     double GetGameMinute() const {
