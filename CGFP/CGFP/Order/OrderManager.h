@@ -72,17 +72,18 @@ public:
     struct DayRule {
         int maxFillings;
         int maxPerFilling;
+        int maxSauces; // 케첩 + 머스타드 횟수 합의 최대
     };
-    // 1일차 4개·중복 없음 → 7일차 8개·종류마다 2개까지
+    // 1일차 4개·중복 없음·소스 1번 → 7일차 8개·종류마다 2개까지·소스 3번
     static DayRule GetDayRule(int day) {
         static constexpr DayRule kRules[] = {
-            { 4, 1 }, // 1일차
-            { 5, 1 }, // 2일차
-            { 5, 2 }, // 3일차: 중복 시작
-            { 6, 2 }, // 4일차
-            { 6, 2 }, // 5일차
-            { 7, 2 }, // 6일차
-            { 8, 2 }, // 7일차
+            { 4, 1, 1 }, // 1일차
+            { 5, 1, 1 }, // 2일차
+            { 5, 2, 2 }, // 3일차: 중복 시작
+            { 6, 2, 2 }, // 4일차
+            { 6, 2, 2 }, // 5일차
+            { 7, 2, 3 }, // 6일차
+            { 8, 2, 3 }, // 7일차
         };
         constexpr int count = static_cast<int>(std::size(kRules));
         return kRules[std::clamp(day, 1, count) - 1];
@@ -118,6 +119,11 @@ public:
         for (size_t i = 0; i < available.size(); ++i)
             for (int n = 0; n < counts[i]; ++n) recipe.ingredients.push_back(available[i]);
         recipe.ingredients.push_back(IngredientType::Top_Bun);
+
+        // 소스: 0 ~ 그날 최대 횟수 중에서 고르고, 한 번마다 케첩·머스타드 중 하나
+        const int sauces = std::uniform_int_distribution<int>(0, std::max(0, rule.maxSauces))(random);
+        for (int i = 0; i < sauces; ++i)
+            ++(std::uniform_int_distribution<int>(0, 1)(random) == 0 ? recipe.ketchup : recipe.mustard);
         return recipe;
     }
 

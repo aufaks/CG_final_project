@@ -37,15 +37,9 @@ public:
     const glm::vec3& GetBoundsMin() const { return boundsMin; }
     const glm::vec3& GetBoundsMax() const { return boundsMax; }
     bool IsLoaded() const { return !parts.empty(); }
-    const Mesh* GetKitchenHallDoorMesh() const { return kitchenHallDoorMesh.get(); }
-    const Mesh* GetKitchenStorageDoorMesh() const { return kitchenStorageDoorMesh.get(); }
-    const Mesh* GetKitchenOfficeDoorMesh() const { return kitchenOfficeDoorMesh.get(); }
 
 private:
     std::vector<Part> parts;
-    std::unique_ptr<Mesh> kitchenHallDoorMesh;
-    std::unique_ptr<Mesh> kitchenStorageDoorMesh;
-    std::unique_ptr<Mesh> kitchenOfficeDoorMesh;
     glm::vec3 boundsMin{ 0.0f };
     glm::vec3 boundsMax{ 0.0f };
 };

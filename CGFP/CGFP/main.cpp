@@ -73,6 +73,9 @@ int main() {
     if (!ResourceManager::Get().Shaders().Load("skinned", "shaders/skinned.vert", "shaders/object_viewer.frag")) {
         std::cerr << "스키닝 셰이더를 불러오지 못했습니다.\n";
     }
+    if (!ResourceManager::Get().Shaders().Load("skinned_outline", "shaders/skinned_outline.vert", "shaders/outline.frag")) {
+        std::cerr << "캐릭터 외곽선 셰이더를 불러오지 못했습니다.\n";
+    }
 
     SceneManager sceneManager;
     // 점검용 캡처 모드(CGFP_CAPTURE)는 타이틀 없이 바로 플레이 화면으로 들어간다 (PlayScene::UpdateCapture)

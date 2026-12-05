@@ -11,6 +11,18 @@ public:
     explicit PlatePickup(std::unique_ptr<Model> model)
         : PickupObject(std::move(model), glm::mat4(1.0f)) {}
 
+    // 접시 없이 아랫번을 받침으로 삼는다: 아랫번 모델이 바닥이 되고, 그 윗면부터 재료를 쌓는다.
+    static std::unique_ptr<PlatePickup> MakeBottomBun(std::unique_ptr<Model> bun) {
+        auto result = std::make_unique<PlatePickup>(std::move(bun));
+        result->bunBase = true;
+        result->stackTop = result->GetModel().GetBoundsMax().y;
+        result->burger.AddIngredient(Ingredient(IngredientType::Bottom_Bun));
+        return result;
+    }
+    bool IsBunBase() const { return bunBase; }
+    // 아무것도 안 올린 아랫번 하나뿐인 상태
+    bool IsBareBun() const { return bunBase && layers.empty() && !prettyColor; }
+
     const InteractableObject* GetSupport() const override { return tray; }
     glm::mat4 GetMatrix() const override {
         if (!tray) return PickupObject::GetMatrix();
@@ -33,11 +45,27 @@ public:
         return bounds;
     }
 
+    // 아랫번 위에 쌓은 버거를 통째로 받을 수 있는 빈 접시
+    bool CanTakeBurger(const PlatePickup& held) const {
+        return &held != this && !bunBase && layers.empty() && burger.IsEmpty() && held.IsBunBase() && !held.IsBareBun();
+    }
     bool CanUseOn(const Player&, const InteractableObject& target) const override {
+        // 빈 아랫번은 예전처럼 접시 위에 재료로 올릴 수도 있다. 다 쌓은 버거는 빈 접시에 통째로 옮겨 담는다.
+        if (const auto* plate = dynamic_cast<const PlatePickup*>(&target))
+            return (IsBareBun() && !plate->IsBunBase() && plate->CanStack()) || plate->CanTakeBurger(*this);
         const auto* selected = dynamic_cast<const TrayPickup*>(&target);
         return selected && !selected->GetPlate();
     }
     void UseOn(Player& player, InteractableObject* target) override {
+        if (auto* plate = dynamic_cast<PlatePickup*>(target)) {
+            if (!CanUseOn(player, *plate)) return;
+            if (IsBareBun()) plate->AddIngredient(GetSharedModel(), Ingredient(IngredientType::Bottom_Bun));
+            else plate->TakeBurger(*this);
+            if (tray) { tray->RemovePlate(this); tray = nullptr; }
+            player.heldObject = nullptr;
+            Destroy();
+            return;
+        }
         auto* selected = dynamic_cast<TrayPickup*>(target);
         if (!selected || !selected->SetPlate(this)) return;
         tray = selected;
@@ -135,6 +163,17 @@ public:
         AddLayer(std::move(sauce), Ingredient(type), angle);
         return true;
     }
+    // 아랫번 받침은 버거의 일부라 이쁜이 색도 함께 입힌다.
+    void DrawModel(ShaderManager& shaders, const glm::mat4& transform,
+                   const glm::vec3& camera, float opacity = 1.0f) const override {
+        const auto tint = bunBase ? GetPrettyColor() : std::nullopt;
+        if (tint) {
+            shaders.SetVec3("uPrettyBurgerTint", *tint);
+            shaders.SetBool("uUsePrettyBurgerTint", true);
+        }
+        PickupObject::DrawModel(shaders, transform, camera, opacity);
+        if (tint) shaders.SetBool("uUsePrettyBurgerTint", false);
+    }
     void DrawContents(ShaderManager& shaders, const glm::mat4& matrix, const glm::vec3& camera, float opacity = 1.0f) const {
         const auto tint = GetPrettyColor();
         if (tint) {
@@ -153,15 +192,32 @@ public:
     }
 
 private:
+    // 아랫번 받침 버거의 층(아랫번 포함)을 같은 순서·조리 상태·색으로 이 접시에 옮긴다
+    void TakeBurger(PlatePickup& held) {
+        SoundManager::PlaySFX("plop", 0.8f, 0.1f);
+        const auto& ingredients = held.burger.GetIngredients();
+        AddLayer(held.GetSharedModel(), ingredients[0].type, ingredients[0].cookState);
+        for (std::size_t i = 0; i < held.layers.size() && i + 1 < ingredients.size(); ++i) {
+            Layer& source = held.layers[i];
+            AddLayer(source.model, ingredients[i + 1].type, ingredients[i + 1].cookState, source.angle);
+            layers.back().source = source.source;
+            layers.back().takeBack = std::move(source.takeBack);
+        }
+        prettyColor = held.prettyColor;
+    }
     struct Layer {
         std::shared_ptr<const Model> model; // 재료 오브젝트가 사라져도 모델은 접시가 보관한다.
+        float angle = 0.0f; // 세로축 회전 (소스 모양)
         glm::mat4 localMatrix{1.0f};
         float height = 0.0f; // 이 층이 stackTop을 올린 양
         const InteractableObject* source = nullptr; // 다시 집을 재료 오브젝트 (씬이 소유)
         std::function<void(Player&)> takeBack;
     };
     void AddLayer(std::shared_ptr<const Model> model, const Ingredient& ingredient, float angle = 0.0f) {
-        const IngredientType type = ingredient.GetType();
+        AddLayer(std::move(model), ingredient.GetType(), ingredient.GetCookState(), angle);
+    }
+    void AddLayer(std::shared_ptr<const Model> model, IngredientType type, std::optional<CookState> cookState,
+                  float angle = 0.0f) {
         const glm::vec3 min = model->GetBoundsMin();
         const glm::vec3 max = model->GetBoundsMax();
         float heightScale = 1.0f;
@@ -189,6 +245,7 @@ private:
         const glm::vec3 center((min.x + max.x) * 0.5f, 0.0f, (min.z + max.z) * 0.5f);
         Layer layer;
         layer.model = std::move(model);
+        layer.angle = angle;
         layer.localMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, y, 0.0f)) *
             glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0.0f, 1.0f, 0.0f)) *
             glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, heightScale, 1.0f)) *
@@ -197,7 +254,7 @@ private:
         layer.height = gap + (sauce ? 0.0f : (max.y - min.y) * heightScale * heightContribution);
         stackTop += layer.height;
         layers.push_back(std::move(layer));
-        burger.AddIngredient(ingredient);
+        burger.AddIngredient(type, cookState);
     }
     std::vector<Layer> layers;
     inline static const std::array<glm::vec3, 6> kPrettyColors{{
@@ -207,5 +264,6 @@ private:
     std::optional<std::size_t> prettyColor;
     BurgerData burger;
     TrayPickup* tray = nullptr;
-    float stackTop = 0.010f; // 접시 중앙 높이
+    float stackTop = 0.010f; // 접시 중앙 높이 (아랫번 받침이면 아랫번 윗면)
+    bool bunBase = false;
 };

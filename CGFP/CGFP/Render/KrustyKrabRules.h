@@ -8,18 +8,9 @@ struct KrustyKrabRules {
         return material == "Glass1Mtl" && center.x > -2569.2f && center.x <= -2535.9f &&
             center.z >= 2553.7f && center.z <= 2554.1f;
     }
-    static bool HallDoor(const std::string& material, const glm::vec3& center) {
-        return material == "Door1Mtl" && center.x >= -2593.2f && center.x <= -2586.9f &&
-            center.z >= 2600.2f && center.z <= 2601.7f;
-    }
-    static bool StorageDoor(const std::string& material) { return material == "Freezerdoorrim1Mtl"; }
     static bool RemovedKitchenCabinet(const std::string& material) {
         // 주방 왼쪽 벽의 금고처럼 생긴 수납장과 앞면 장식이다.
         return material == "Purplecab1Mtl" || material == "Purplecabglow1Mtl";
-    }
-    static bool OfficeDoor(const std::string& material, const glm::vec3& center) {
-        return material == "Door1Mtl" && center.x >= -2558.1f && center.x <= -2557.0f &&
-            center.z >= 2604.0f && center.z <= 2610.1f;
     }
     static bool ReplacedFork(const std::string& material, const glm::vec3& center) {
         return material == "Panrack1Mtl" && center.x >= -2559.52f && center.x <= -2559.31f &&

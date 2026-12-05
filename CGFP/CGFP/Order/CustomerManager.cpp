@@ -231,14 +231,56 @@ Seat* CustomerManager::PickEmptySeat() {
     return candidates[std::uniform_int_distribution<size_t>(0, candidates.size() - 1)(random)];
 }
 
+Customer* CustomerManager::GetServableCustomer(int seatIndex) const {
+    if (seatIndex < 0 || seatIndex >= static_cast<int>(seats.size())) return nullptr;
+    Customer* customer = seats[seatIndex].customer;
+    if (!customer || customer->state != CustomerState::Waiting || !customer->IsSitting()) return nullptr;
+    const Order* order = customer->order;
+    if (!order || order->state == OrderState::Taking || order->served) return nullptr;
+    return customer;
+}
+
+bool CustomerManager::Serve(Customer& customer) {
+    if (customer.state != CustomerState::Waiting || !customer.StartEating()) return false;
+    customer.eatDuration = RandomRange(minEatSeconds, maxEatSeconds);
+    if (customer.order) customer.order->served = true; // 화면 위 주문표를 바로 숨긴다
+    return true;
+}
+
+void CustomerManager::RenderOutline(ShaderManager& shaders, int seatIndex) const {
+    const Customer* customer = GetServableCustomer(seatIndex);
+    if (!customer) return;
+    constexpr float kOutlineWidth = 0.012f; // 외곽선 두께(월드)
+    glEnable(GL_STENCIL_TEST);
+    glStencilMask(0xFF);
+    glClear(GL_STENCIL_BUFFER_BIT);
+    // 1) 몸 그대로 스텐실에만 표시한다. 이미 그린 손님과 같은 표면이라 깊이 오차로 구멍이 나지 않게 살짝 당긴다
+    glStencilFunc(GL_ALWAYS, 1, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glDepthMask(GL_FALSE);
+    glDepthFunc(GL_LEQUAL);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(-0.5f, -1.0f);
+    shaders.SetFloat("uExpand", 0.0f);
+    customer->Render(shaders);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    // 2) 법선 방향으로 부풀린 몸을 스텐실 밖에만 흰색으로 그린다
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glStencilFunc(GL_NOTEQUAL, 1, 0xFF);
+    glStencilMask(0x00);
+    shaders.SetFloat("uExpand", kOutlineWidth);
+    customer->Render(shaders);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glStencilMask(0xFF);
+    glDisable(GL_STENCIL_TEST);
+}
+
 int CustomerManager::StartEatingAll() {
     int count = 0;
     for (const auto& customer : customers)
-        if (customer->state == CustomerState::Waiting && customer->StartEating()) {
-            customer->eatDuration = RandomRange(minEatSeconds, maxEatSeconds);
-            if (customer->order) customer->order->served = true; // 화면 위 주문표를 바로 숨긴다
-            ++count;
-        }
+        if (Serve(*customer)) ++count;
     if (count > 0) SoundManager::PlaySFX("register", 0.8f);
     return count;
 }

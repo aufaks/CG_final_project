@@ -90,9 +90,6 @@ int main() {
         assert(!(point.x + r > rect.minX && point.x - r < rect.maxX &&
                  point.z + r > rect.minZ && point.z - r < rect.maxZ));
     }
-    assert(KrustyKrabRules::OfficeDoor("Door1Mtl", glm::vec3(-2557.5f, -120, 2607)));
-    assert(!KrustyKrabRules::OfficeDoor("Door1Mtl", glm::vec3(-2590, -120, 2601)));
-    assert(!KrustyKrabRules::OfficeDoor("Officewood1Mtl", glm::vec3(-2557.5f, -120, 2607)));
     assert(KrustyKrabRules::RemovedKitchenCabinet("Purplecab1Mtl"));
     assert(KrustyKrabRules::RemovedKitchenCabinet("Purplecabglow1Mtl"));
     assert(!KrustyKrabRules::RemovedKitchenCabinet("Safe1Mtl"));

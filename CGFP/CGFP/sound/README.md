@@ -27,5 +27,6 @@
 | `sizzle.wav` / `flip.wav` | 패티를 불판에 올리기 / 불판에서 들어 올리기 |
 | `cooked.wav` / `burnt.wav` | 패티가 다 익음 / 탐 |
 | `ticket.wav` | 주문표가 주방에 들어옴 |
-| `register.wav` | 손님에게 음식 전달 |
+| `register.wav` | 손님에게 음식 전달 (돈이 들어온다) |
+| `wrong.wav` | 손님에게 틀린 음식·빈 접시·접시 없는 트레이를 건넸을 때 |
 | `angry.wav` | 손님이 못 먹고 화나서 나감 |

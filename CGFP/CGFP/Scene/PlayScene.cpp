@@ -14,6 +14,7 @@
 #include "Cooking/PrettyBurgerMaker.h"
 #include "Cooking/SodaNozzle.h"
 #include "Object/Door.h"
+#include "Order/ServeTarget.h"
 #include "Object/PickupObject.h"
 #include "Object/Ray.h"
 #include "Object/TrashBin.h"
@@ -82,12 +83,21 @@ const glm::vec4 kTicketShadowColor(0.0f, 0.0f, 0.0f, 0.35f);
 // 영수증 안 배치 (영수증 왼쪽 위 기준): 남은 시간 바 → 점선 → 재료로 쌓은 버거
 const glm::vec4 kTicketTimeBar(10.0f, 12.0f, 80.0f, 10.0f);
 constexpr float kTicketDividerY = 30.0f;
-const glm::vec4 kTicketBurgerArea(6.0f, 34.0f, 88.0f, 156.0f);
+// 버거 칸은 위쪽에 작게 둔다. 아래는 소스 줄, 남는 자리는 나중에 감자튀김·콜라를 넣는다
+const glm::vec4 kTicketBurgerArea(18.0f, 36.0f, 64.0f, 84.0f);
 const glm::vec4 kTicketTrackColor(0.86f, 0.85f, 0.80f, 1.0f);
 const glm::vec4 kTicketInkColor(0.70f, 0.68f, 0.62f, 1.0f);
 constexpr float kTicketBurgerMaxSpread = 0.03f; // 주문표에서 층 사이를 벌리는 최대 간격 (모델 단위)
 constexpr float kTicketBurgerPitch = 22.0f;   // 버거를 내려다보는 각도(도)
 constexpr float kTicketBurgerYaw = -30.0f;    // 버거를 돌려 놓는 각도(도). 재료 모양이 잘 보이게
+// 소스 줄: 버거 칸 아래쪽을 소스 종류마다 한 줄씩 떼어 "소스통 x n"을 그린다 (영수증 안 좌표)
+constexpr float kTicketSauceRowHeight = 26.0f;
+const glm::vec4 kTicketSauceBottle(20.0f, 1.0f, 22.0f, 24.0f); // 줄 안에서 소스통 칸
+const glm::vec4 kTicketSauceCross(47.0f, 8.0f, 10.0f, 10.0f);  // 줄 안에서 x 표시
+constexpr float kTicketSauceDigitX = 61.0f;
+constexpr float kTicketSauceDigitScale = 0.72f;
+constexpr float kTicketBottlePitch = 12.0f; // 소스통을 내려다보는 각도(도)
+constexpr float kTicketBottleYaw = -25.0f;
 
 // 불판 위 패티 머리 위 타이머 바 (월드 크기). 카메라를 향하는 빌보드로 그린다
 constexpr float kGrillBarWidth = 0.14f;
@@ -220,6 +230,7 @@ void PlayScene::Exit() {
     collisions.Clear();
     pickingWalls.clear();
     spatulaPickup = nullptr;
+    swingDoors.fill(nullptr);
     interactions.Clear(player);
     ingredientBoxMesh.reset();
     pendingIngredient.reset();
@@ -243,6 +254,7 @@ void PlayScene::Exit() {
     sodaDispenser.reset();
     drinkShelf.reset();
     prepTable.reset();
+    mapDoors.clear();
     map.reset();
 }
 
@@ -276,6 +288,38 @@ void PlayScene::SetupCustomers() {
     }
     CheckCustomerPaths(layout, seats);
     customerManager.Setup(layout, std::move(seats), squidwardLoaded ? &squidward : nullptr, &orderManager);
+
+    // 자리마다 앉은 손님을 조준하는 서빙 대상. 트레이(접시 + 주문한 버거)를 들고 좌클릭하면 건넨다
+    for (int i = 0; i < customerManager.GetSeatCount(); ++i) {
+        ServeTarget::Hooks hooks;
+        hooks.waitingOrder = [this, i]() -> const Recipe* {
+            const Customer* customer = customerManager.GetServableCustomer(i);
+            return customer ? &customer->order->recipe : nullptr;
+        };
+        hooks.bounds = [this, i]() {
+            const Customer* customer = customerManager.GetServableCustomer(i);
+            if (!customer) return Collider();
+            // 앉은 몸통: 발 위치부터 정수리까지, 가로는 T포즈 폭(팔 포함)의 일부만 쓴다
+            const glm::vec3 feet = customer->transform.position;
+            const float top = customer->GetHeadTop().y + 0.05f;
+            const float half = glm::clamp(customer->GetWidth() * 0.25f, 0.15f, 0.3f);
+            return Collider(glm::vec3(feet.x - half, feet.y, feet.z - half), glm::vec3(feet.x + half, top, feet.z + half));
+        };
+        hooks.serve = [this, i](ServeResult result) {
+            Customer* customer = customerManager.GetServableCustomer(i);
+            if (!customer) return;
+            // 버거 값 = 재료 값의 합 (패티가 가장 비싸다). 주문 순서 그대로 쌓았으면 팁을 더 받는다
+            const int price = RecipePrice(customer->order->recipe);
+            AddMoney(price + (result == ServeResult::Perfect ? TipFor(price) : 0));
+            customerManager.Serve(*customer);
+        };
+        // 맞으면 계산대 소리, 틀리면 삑 소리 (화면 문구는 띄우지 않는다)
+        hooks.feedback = [](ServeResult result) {
+            if (IsServed(result)) SoundManager::PlaySFX("register", 0.9f);
+            else SoundManager::PlaySFX("wrong", 0.8f, 0.05f);
+        };
+        interactions.Add(std::make_unique<ServeTarget>(std::move(hooks), i));
+    }
 }
 
 void PlayScene::CheckCustomerPaths(const CustomerLayout& layout, const std::vector<Seat>& seats) const {
@@ -312,6 +356,11 @@ void PlayScene::CheckCustomerPaths(const CustomerLayout& layout, const std::vect
     if (problems == 0) std::cout << "[PlayScene] 손님 경로 " << seats.size() * 2 << "개 충돌 검사 통과" << std::endl;
 }
 
+namespace {
+// 여닫는 문 세 개. LoadMap(문 생성)과 CutDoorways·SetupCollisions(문 자리)에서 함께 쓴다
+const DoorLayout* const kSwingDoors[] = { &kHallDoor, &kStorageDoor, &kOfficeDoor }; // kMapDoorFiles 앞 세 개와 같은 순서
+} // namespace
+
 void PlayScene::LoadMap() {
     const double start = glfwGetTime();
     map = std::make_unique<Model>();
@@ -331,6 +380,7 @@ void PlayScene::LoadMap() {
     mapCenter = center;
     mapScale = scale;
     SetupCollisions();
+    LoadMapDoors();
 
     hatModel = std::make_unique<Model>();
     if (!hatModel->LoadObj(kHatPath)) {
@@ -356,6 +406,7 @@ void PlayScene::LoadMap() {
     player.Spawn(MapToWorld(kSpawnFeetInObj), kSpawnYaw);
     interactions.Clear(player);
     spatulaPickup = nullptr;
+    swingDoors.fill(nullptr);
     if (spatula) {
         auto pickup = std::make_unique<SpatulaPickup>(std::move(spatula), spatulaMatrix);
         pickup->ReturnHereOnDiscard();
@@ -378,22 +429,20 @@ void PlayScene::LoadMap() {
         pickup->ReturnHereOnDiscard();
         interactions.Add(std::move(pickup));
     }
-    // z=2601 벽에 있는 주방 출입문. 보이는 문짝은 맵에 포함되어 있다.
-    // 이 충돌 박스는 출입문만 감싸고, 두 좌표는 양쪽의 안전한 도착 위치다.
-    interactions.Add(std::make_unique<Door>(
-        Collider(MapToWorld(kHallDoor.min), MapToWorld(kHallDoor.max)),
-        MapToWorld(kHallDoor.first), MapToWorld(kHallDoor.second),
-        map->GetKitchenHallDoorMesh()));
-    // z=2630 벽에 있는 주방과 창고 사이 출입문.
-    interactions.Add(std::make_unique<Door>(
-        Collider(MapToWorld(kStorageDoor.min), MapToWorld(kStorageDoor.max)),
-        MapToWorld(kStorageDoor.first), MapToWorld(kStorageDoor.second),
-        map->GetKitchenStorageDoorMesh()));
-    // 주방 오른쪽 벽의 사장실 문은 같은 문 하나로 양방향 이동한다.
-    interactions.Add(std::make_unique<Door>(
-        Collider(MapToWorld(kOfficeDoor.min), MapToWorld(kOfficeDoor.max)),
-        MapToWorld(kOfficeDoor.first), MapToWorld(kOfficeDoor.second),
-        map->GetKitchenOfficeDoorMesh()));
+    // 여닫는 문 세 개 (홀·창고·사장실). E로 열면 경첩을 축으로 돌아 문 자리가 뚫리고, 다시 누르면 닫힌다.
+    // 문짝은 맵에서 떼어 낸 문 모델(mapDoors 앞 세 개)이고 맵 좌표 그대로라 맵 행렬에 회전만 더해 그린다
+    for (size_t i = 0; i < std::size(kSwingDoors); ++i) {
+        const DoorLayout& layout = *kSwingDoors[i];
+        DoorSwing swing;
+        swing.base = mapMatrix;
+        swing.hinge = glm::vec3(layout.hinge.x, kFloorY, layout.hinge.y);
+        swing.openDegrees = layout.openDegrees;
+        auto door = std::make_unique<Door>(Collider(MapToWorld(layout.min), MapToWorld(layout.max)),
+                                           i < mapDoors.size() ? mapDoors[i].get() : nullptr, swing,
+                                           &collisions, doorGates[i]);
+        swingDoors[i] = door.get();
+        interactions.Add(std::move(door));
+    }
     auto dispenserModel = std::make_unique<Model>();
     if (dispenserModel->LoadObj("obj/props/soda-dispenser/soda-dispenser.obj")) {
         sodaDispenserMatrix = glm::translate(mapMatrix, kSodaDispenserPosition) *
@@ -459,6 +508,64 @@ void PlayScene::LoadMap() {
     std::cout << "[PlayScene] 맵 로드 " << (glfwGetTime() - start) << "초" << std::endl;
 }
 
+void PlayScene::LoadMapDoors() {
+    // 맵에서 떼어 낸 문을 맵 좌표 그대로 읽는다. 막는 문은 바운드를 벽 충돌로 넣는다 (얇은 쪽은 두께를 채운다)
+    constexpr float kMinThickness = 1.2f; // OBJ 단위
+    mapDoors.clear();
+    for (const MapDoorFile& file : kMapDoorFiles) {
+        auto model = std::make_unique<Model>();
+        if (!model->LoadObj(std::string(kMapDoorDir) + file.name)) {
+            std::cerr << "[PlayScene] 문 모델을 불러오지 못했습니다: " << file.name << "\n";
+            mapDoors.push_back(nullptr);
+            continue;
+        }
+        if (file.blocks) {
+            glm::vec3 min = model->GetBoundsMin(), max = model->GetBoundsMax();
+            for (int axis : { 0, 2 }) {
+                const float missing = kMinThickness - (max[axis] - min[axis]);
+                if (missing > 0.0f) { min[axis] -= missing * 0.5f; max[axis] += missing * 0.5f; }
+            }
+            collisions.Add(Collider(MapToWorld(glm::vec3(min.x, kFloorY - 1.0f, min.z)),
+                                    MapToWorld(glm::vec3(max.x, -109.0f, max.z))));
+            const Collider volume(MapToWorld(glm::vec3(min.x, kFloorY, min.z)), MapToWorld(glm::vec3(max.x, max.y, max.z)));
+            collisions.AddDropObstacle(volume);
+            pickingWalls.push_back(volume);
+        }
+        mapDoors.push_back(std::move(model));
+    }
+}
+
+namespace {
+// 벽 직사각형에서 여닫는 문 자리를 잘라 낸다 (문 자리는 Door가 닫혀 있을 때만 막는다)
+std::vector<CollisionRect> CutDoorways(const CollisionRect& wall) {
+    std::vector<CollisionRect> pieces{ wall };
+    for (const DoorLayout* door : kSwingDoors) {
+        std::vector<CollisionRect> next;
+        for (const CollisionRect& piece : pieces) {
+            if (piece.maxX <= door->min.x || piece.minX >= door->max.x ||
+                piece.maxZ <= door->min.z || piece.minZ >= door->max.z) {
+                next.push_back(piece);
+                continue;
+            }
+            CollisionRect before = piece, after = piece;
+            if (piece.maxX - piece.minX >= piece.maxZ - piece.minZ) { // x로 긴 벽
+                before.maxX = door->min.x;
+                after.minX = door->max.x;
+                if (before.maxX > before.minX) next.push_back(before);
+                if (after.maxX > after.minX) next.push_back(after);
+            } else {
+                before.maxZ = door->min.z;
+                after.minZ = door->max.z;
+                if (before.maxZ > before.minZ) next.push_back(before);
+                if (after.maxZ > after.minZ) next.push_back(after);
+            }
+        }
+        pieces = std::move(next);
+    }
+    return pieces;
+}
+} // namespace
+
 void PlayScene::SetupCollisions() {
     collisions.Clear();
     collisions.SetDropFloorHeight(MapToWorld(glm::vec3(0.0f, kDropFloorY, 0.0f)).y);
@@ -468,23 +575,35 @@ void PlayScene::SetupCollisions() {
                                 MapToWorld(glm::vec3(maxX, -109.0f, maxZ))));
     };
     for (size_t i = 0; i < std::size(kCollisionRects); ++i) {
-        const auto& rect = kCollisionRects[i];
-        addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
-        // 이동 충돌과 달리 낙하 충돌은 가구의 실제 높이에 가깝게 둔다.
-        const float top = i < 10 || i >= 18 ? -109.0f :
-                          i == 11 ? kWorktopMax.y : i == 12 ? kGrillMax.y : -121.5f;
-        const Collider volume(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
-                              MapToWorld(glm::vec3(rect.maxX, top, rect.maxZ)));
-        collisions.AddDropObstacle(volume);
-        if (rect.isWall) pickingWalls.push_back(volume);
-        if (i >= 10 && i < 18) collisions.AddSupport(volume);
+        // 벽은 여닫는 문 자리를 잘라 낸 조각들로 넣는다
+        const std::vector<CollisionRect> pieces = kCollisionRects[i].isWall ? CutDoorways(kCollisionRects[i])
+                                                                            : std::vector<CollisionRect>{ kCollisionRects[i] };
+        for (const CollisionRect& rect : pieces) {
+            addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
+            // 이동 충돌과 달리 낙하 충돌은 가구의 실제 높이에 가깝게 둔다.
+            const float top = i < 10 || i >= 18 ? -109.0f :
+                              i == 11 ? kWorktopMax.y : i == 12 ? kGrillMax.y : -121.5f;
+            const Collider volume(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
+                                  MapToWorld(glm::vec3(rect.maxX, top, rect.maxZ)));
+            collisions.AddDropObstacle(volume);
+            if (rect.isWall) pickingWalls.push_back(volume);
+            if (i >= 10 && i < 18) collisions.AddSupport(volume);
+        }
     }
-    for (const auto& rect : kOfficeCollisionRects) {
-        addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
-        const Collider volume(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
-                              MapToWorld(glm::vec3(rect.maxX, -109.0f, rect.maxZ)));
-        collisions.AddDropObstacle(volume);
-        pickingWalls.push_back(volume);
+    for (const auto& officeRect : kOfficeCollisionRects) {
+        for (const CollisionRect& rect : CutDoorways(officeRect)) {
+            addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
+            const Collider volume(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
+                                  MapToWorld(glm::vec3(rect.maxX, -109.0f, rect.maxZ)));
+            collisions.AddDropObstacle(volume);
+            pickingWalls.push_back(volume);
+        }
+    }
+    // 여닫는 문 자리: 처음엔 닫혀 있어서 막는다 (Door가 열고 닫는다)
+    for (size_t i = 0; i < std::size(kSwingDoors); ++i) {
+        const DoorLayout& door = *kSwingDoors[i];
+        doorGates[i] = collisions.AddGate(Collider(MapToWorld(glm::vec3(door.min.x, kFloorY - 1.0f, door.min.z)),
+                                                   MapToWorld(glm::vec3(door.max.x, -109.0f, door.max.z))));
     }
     // 테이블과 통 의자는 맵의 손님 배치와 같은 좌표를 공유한다.
     for (const auto& table : kTablesInObj) {
@@ -593,15 +712,17 @@ void PlayScene::Update(float deltaTime) {
     if (InputManager::GetKeyDown(GLFW_KEY_P)) {
         InputManager::SetCursorCaptured(!InputManager::IsCursorCaptured());
     }
-    // 테스트: 음식 서빙이 생기기 전까지 F 키로 앉아 있는 손님에게 밥을 준다
+    // 디버그: F 키로 앉아 있는 손님 모두에게 밥을 준다 (정식 서빙은 트레이를 들고 손님을 좌클릭)
     if (InputManager::GetKeyDown(GLFW_KEY_F)) customerManager.StartEatingAll();
     player.Update(deltaTime);
-    interactions.Update(player, map && InputManager::IsCursorCaptured(), kInteractionDistance, pickingWalls);
+    interactions.Update(player, map && (InputManager::IsCursorCaptured() || captureInteract),
+                        kInteractionDistance, pickingWalls);
     if (!interactions.Contains(spatulaPickup)) spatulaPickup = nullptr;
     bool grilling = false;
     for (const auto& object : interactions.Objects()) {
         if (auto* pickup = dynamic_cast<PickupObject*>(object.get())) pickup->Update(deltaTime);
         else if (auto* fryer = dynamic_cast<Fryer*>(object.get())) fryer->Update(deltaTime);
+        else if (auto* door = dynamic_cast<Door*>(object.get())) door->Update(deltaTime);
         if (auto* ingredient = dynamic_cast<IngredientPickup*>(object.get()); ingredient && ingredient->IsOnGrill())
             grilling = true;
     }
@@ -830,6 +951,8 @@ void PlayScene::DispenseIngredient(IngredientType type) {
     }
     std::unique_ptr<PickupObject> ingredient;
     if (type == IngredientType::Coral) ingredient = std::make_unique<CoralPickup>(std::move(model));
+    // 아랫번은 접시 없이도 그 위에 재료를 쌓을 수 있는 받침이 된다.
+    else if (type == IngredientType::Bottom_Bun) ingredient = PlatePickup::MakeBottomBun(std::move(model));
     else ingredient = std::make_unique<IngredientPickup>(type, std::move(model));
     SoundManager::PlaySFX("pickup", 0.7f, 0.08f);
     ingredient->OnInteract(player);
@@ -906,6 +1029,11 @@ void PlayScene::Render() {
             sign->GetModel().Draw(shaders, sign->GetMatrix(), camera.position);
     }
     map->Draw(shaders, mapMatrix, camera.position);
+    for (size_t i = 0; i < mapDoors.size(); ++i) {
+        if (!mapDoors[i]) continue;
+        const Door* swing = i < swingDoors.size() ? swingDoors[i] : nullptr; // 여닫는 문은 돌아간 만큼 그린다
+        mapDoors[i]->Draw(shaders, swing ? swing->GetMatrix() : mapMatrix, camera.position);
+    }
     if (sodaDispenser) sodaDispenser->Draw(shaders, sodaDispenserMatrix, camera.position);
     if (drinkShelf) drinkShelf->Draw(shaders, drinkShelfMatrix, camera.position);
     if (prepTable) prepTable->Draw(shaders, prepTableMatrix, camera.position);
@@ -960,7 +1088,7 @@ void PlayScene::Render() {
             cup->DrawModel(shaders, transform * cup->GetMatrix(), camera.position, opacity);
         if (const auto* plate = dynamic_cast<const PlatePickup*>(tray.GetPlate())) {
             const glm::mat4 plateMatrix = transform * plate->GetMatrix();
-            plate->GetModel().Draw(shaders, plateMatrix, camera.position, opacity);
+            plate->DrawModel(shaders, plateMatrix, camera.position, opacity);
             plate->DrawContents(shaders, plateMatrix, camera.position, opacity);
         }
     };
@@ -996,8 +1124,9 @@ void PlayScene::Render() {
     const auto* focusedValve = dynamic_cast<FryerValve*>(focusedObject);
     const auto* focusedBundle = dynamic_cast<IngredientBundle*>(focusedObject);
     const bool outlineNozzle = focusedNozzle && sodaDispenser && focusedNozzle->CanFocus(player);
-    const Mesh* outlineMesh = focusedDoor ? focusedDoor->GetOutlineMesh() : (focusedBox ? focusedBox->mesh : nullptr);
-    const Model* outlineModel = focusedFryer ? map.get() :
+    const Mesh* outlineMesh = focusedBox ? focusedBox->mesh : nullptr;
+    const Model* outlineModel = focusedDoor ? focusedDoor->GetModel() :
+        focusedFryer ? map.get() :
         focusedValve ? &focusedValve->GetModel() :
         focusedMaker ? &focusedMaker->GetModel() :
         focusedPickup ? &focusedPickup->GetModel() :
@@ -1007,7 +1136,8 @@ void PlayScene::Render() {
         shaders.Use("outline");
         shaders.SetMat4("uProjection", projection);
         shaders.SetMat4("uView", view);
-        const glm::mat4 outlinedMatrix = focusedValve ? focusedValve->GetMatrix() :
+        const glm::mat4 outlinedMatrix = focusedDoor ? focusedDoor->GetMatrix() :
+            focusedValve ? focusedValve->GetMatrix() :
             focusedMaker ? focusedMaker->GetMatrix() :
             focusedPickup ? focusedPickup->GetMatrix() :
             (focusedStack ? focusedStack->GetMatrix() : (focusedBin ? focusedBin->GetMatrix() :
@@ -1058,6 +1188,14 @@ void PlayScene::Render() {
         glDepthMask(GL_TRUE);
         glStencilMask(0xFF);
         glDisable(GL_STENCIL_TEST);
+    }
+
+    // 트레이를 들고 기다리는 손님을 조준하면 물건처럼 흰 외곽선을 두른다
+    if (const auto* serveTarget = dynamic_cast<ServeTarget*>(focusedObject); serveTarget && serveTarget->CanFocus(player)) {
+        shaders.Use("skinned_outline");
+        shaders.SetMat4("uProjection", projection);
+        shaders.SetMat4("uView", view);
+        customerManager.RenderOutline(shaders, serveTarget->GetSeat());
     }
 
     if (auto* held = dynamic_cast<PickupObject*>(player.heldObject)) {
@@ -1123,11 +1261,17 @@ void PlayScene::UpdateCapture(float deltaTime) {
         return;
     }
     if (kitchenCapture) {
-        struct KitchenShot { glm::vec2 feet; float yaw; const char* name; };
+        struct KitchenShot { glm::vec2 feet; float yaw; const char* name; bool doorsOpen = false; };
         static const KitchenShot kShots[] = {
-            { { -2590.0f, 2613.0f }, 0.0f, "kitchen_to_office" },   // 사장실 문 쪽을 본다
+            { { -2590.0f, 2613.0f }, 0.0f, "kitchen_to_office" },   // 사장실 문 쪽을 본다 (+x)
             { { -2572.0f, 2605.8f }, 90.0f, "kitchen_to_storage" }, // 그릴 앞에서 창고 문 쪽
             { { -2560.5f, 2610.0f }, 140.0f, "kitchen_corner" },    // 사장실 문 옆에서 대각선으로
+            { { -2590.0f, 2613.0f }, 0.0f, "kitchen_doors_open", true },   // 문을 모두 연 채로 (문짝·창문·문틀 확인)
+            { { -2560.5f, 2610.0f }, 140.0f, "kitchen_corner_open", true },
+            { { -2590.0f, 2609.0f }, 270.0f, "hall_door" },          // 주방에서 홀 문을 정면으로
+            { { -2590.0f, 2609.0f }, 270.0f, "hall_door_open", true },
+            { { -2578.0f, 2639.0f }, 250.0f, "storage_door_inside" },  // 창고 안에서 창고 문과 문틀을 비스듬히
+            { { -2578.0f, 2639.0f }, 250.0f, "storage_door_inside_open", true },
         };
         if (captureShot >= std::size(kShots)) {
             if (sceneManager) sceneManager->RequestQuit();
@@ -1137,9 +1281,10 @@ void PlayScene::UpdateCapture(float deltaTime) {
         if (captureTimer == 0.0f) {
             player.SetView(Player::View::FirstPerson);
             player.Spawn(MapToWorld(glm::vec3(shot.feet.x, kFloorY, shot.feet.y)), shot.yaw);
+            for (Door* door : swingDoors) if (door) door->SetOpen(shot.doorsOpen);
         }
         captureTimer += deltaTime;
-        if (captureTimer >= 0.6f) {
+        if (captureTimer >= 0.8f) {
             captureSaveThisFrame = true;
             captureName = shot.name;
         }
@@ -1151,6 +1296,7 @@ void PlayScene::UpdateCapture(float deltaTime) {
         static const OrderShot kShots[] = {
             { 25.0f, 180.0f, "orders_a" }, { 40.0f, 180.0f, "orders_b" },
             { 55.0f, 0.0f, "orders_c" }, { 70.0f, 180.0f, "orders_d" },
+            { 80.0f, 0.0f, "orders_serve" }, // 트레이를 들고 기다리는 손님을 조준 (흰 외곽선 확인용)
         };
         if (captureShot >= std::size(kShots)) {
             if (sceneManager) sceneManager->RequestQuit();
@@ -1163,8 +1309,27 @@ void PlayScene::UpdateCapture(float deltaTime) {
         captureTimer += deltaTime;
         const OrderShot& shot = kShots[captureShot];
         if (captureTimer >= shot.time - 0.5f && !captureSaveThisFrame && captureName != shot.name) {
-            player.Spawn(MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f)), kSpawnYaw + shot.yawOffset);
+            const glm::vec3 hallCenter = MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f));
+            player.Spawn(hallCenter, kSpawnYaw + shot.yawOffset);
             captureName = shot.name;
+            if (std::string_view(shot.name) == "orders_serve") {
+                // 기다리는 손님 하나를 골라 홀 가운데 쪽에서 1.25월드 떨어져(상호작용 거리 안) 가슴을 보게 선다
+                for (int i = 0; i < customerManager.GetSeatCount(); ++i) {
+                    const Customer* customer = customerManager.GetServableCustomer(i);
+                    if (!customer) continue;
+                    const glm::vec3 target = customer->transform.position;
+                    glm::vec3 away = hallCenter - target;
+                    away.y = 0.0f;
+                    away = glm::length(away) > 0.01f ? glm::normalize(away) : glm::vec3(1, 0, 0);
+                    const glm::vec3 feet(target.x + away.x * 1.25f, hallCenter.y, target.z + away.z * 1.25f);
+                    player.Spawn(feet, glm::degrees(std::atan2(-away.z, -away.x)));
+                    const float chest = glm::mix(target.y, customer->GetHeadTop().y, 0.6f);
+                    player.camera.pitch = glm::degrees(std::atan2(chest - player.camera.position.y, 1.25f));
+                    break;
+                }
+                DispenseTray();
+                captureInteract = true;
+            }
         }
         if (captureTimer >= shot.time) captureSaveThisFrame = true;
         return;
@@ -1379,6 +1544,19 @@ void PlayScene::DrawOrderTickets(int width, int height) {
     const float scale = static_cast<float>(height) / kUIReferenceHeight;
     const float now = orderManager.GetTime();
     struct Ticket { const Order* order; glm::vec4 rect; };
+    // 주문표 아래쪽 소스 줄: 종류와 횟수 (케첩 줄이 위)
+    struct SauceRow { IngredientType type; int count; };
+    const auto sauceRows = [](const Order& order) {
+        std::vector<SauceRow> rows;
+        if (order.recipe.ketchup > 0) rows.push_back({ IngredientType::Ketchup, order.recipe.ketchup });
+        if (order.recipe.mustard > 0) rows.push_back({ IngredientType::Mustard, order.recipe.mustard });
+        return rows;
+    };
+    const auto sauceRowRect = [](size_t, size_t row) { // 영수증 안 좌표. 버거 칸 바로 아래부터 한 줄씩
+        const float top = kTicketBurgerArea.y + kTicketBurgerArea.w + 2.0f;
+        return glm::vec4(0.0f, top + kTicketSauceRowHeight * static_cast<float>(row),
+                         kTicketRect.z, kTicketSauceRowHeight);
+    };
     std::vector<Ticket> tickets;
     for (const auto& order : orderManager.orders) {
         if (order->state != OrderState::Submitted || order->served) continue;
@@ -1408,6 +1586,22 @@ void PlayScene::DrawOrderTickets(int width, int height) {
         // 영수증 점선
         for (float x = 8.0f; x + 4.0f <= kTicketRect.z - 8.0f; x += 7.0f)
             ui.DrawRect(inside(rect, glm::vec4(x, kTicketDividerY, 4.0f, 1.5f)), kTicketInkColor);
+        // 소스 줄의 "x n" (소스통은 아래 3D 단계에서 그린다). x는 HUD 글꼴에 없어서 작은 점으로 찍는다
+        const std::vector<SauceRow> rows = sauceRows(*ticket.order);
+        const glm::vec4 ink(0.20f, 0.18f, 0.15f, 1.0f);
+        for (size_t r = 0; r < rows.size(); ++r) {
+            const glm::vec4 row = sauceRowRect(rows.size(), r);
+            const float dot = kTicketSauceCross.z / 4.0f;
+            for (int i = 0; i < 4; ++i) {
+                const float step = (kTicketSauceCross.z - dot) / 3.0f * static_cast<float>(i);
+                ui.DrawRect(inside(rect, glm::vec4(kTicketSauceCross.x + step, row.y + kTicketSauceCross.y + step, dot, dot)), ink);
+                ui.DrawRect(inside(rect, glm::vec4(kTicketSauceCross.x + kTicketSauceCross.z - dot - step,
+                                                   row.y + kTicketSauceCross.y + step, dot, dot)), ink);
+            }
+            const float digitHeight = 28.0f * kTicketSauceDigitScale;
+            ui.DrawHudText(std::to_string(rows[r].count), rect.x + kTicketSauceDigitX * scale,
+                           rect.y + (row.y + (row.w - digitHeight) * 0.5f) * scale, kTicketSauceDigitScale * scale, ink);
+        }
     }
     ui.End();
 
@@ -1425,7 +1619,42 @@ void PlayScene::DrawOrderTickets(int width, int height) {
     glEnable(GL_SCISSOR_TEST);
     const float pitch = glm::radians(kTicketBurgerPitch);
     const glm::vec3 viewDirection(0.0f, std::sin(pitch), std::cos(pitch)); // 버거 → 카메라
+    // 소스통: 줄마다 작은 뷰포트에 옆에서 조금 내려다본 모습으로 그린다
+    const auto drawBottle = [&](const Model& bottle, const glm::vec4& area) {
+        const int x = static_cast<int>(std::round(area.x));
+        const int w = static_cast<int>(std::round(area.z));
+        const int h = static_cast<int>(std::round(area.w));
+        const int y = height - static_cast<int>(std::round(area.y)) - h;
+        if (w <= 0 || h <= 0 || y + h <= 0) return;
+        glViewport(x, y, w, h);
+        glScissor(x, std::max(0, y), w, h - std::max(0, -y));
+        glClear(GL_DEPTH_BUFFER_BIT);
+        const glm::vec3 min = bottle.GetBoundsMin(), max = bottle.GetBoundsMax();
+        const glm::vec3 size = max - min;
+        const float bottlePitch = glm::radians(kTicketBottlePitch);
+        const float radius = 0.5f * std::max(size.x, size.z);
+        float halfHeight = (size.y * std::cos(bottlePitch) + 2.0f * radius * std::sin(bottlePitch)) * 0.5f * 1.06f;
+        float halfWidth = radius * 1.06f;
+        const float aspect = static_cast<float>(w) / static_cast<float>(h);
+        if (halfWidth / halfHeight > aspect) halfHeight = halfWidth / aspect;
+        else halfWidth = halfHeight * aspect;
+        const glm::vec3 eye = glm::vec3(0.0f, std::sin(bottlePitch), std::cos(bottlePitch)) * (size.y + radius * 4.0f);
+        shaders.SetMat4("uProjection", glm::ortho(-halfWidth, halfWidth, -halfHeight, halfHeight, 0.01f,
+                                                  2.0f * (size.y + radius * 4.0f)));
+        shaders.SetMat4("uView", glm::lookAt(eye, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+        const glm::mat4 model = glm::rotate(glm::mat4(1.0f), glm::radians(kTicketBottleYaw), glm::vec3(0.0f, 1.0f, 0.0f)) *
+                                glm::translate(glm::mat4(1.0f), -(min + max) * 0.5f);
+        bottle.Draw(shaders, model, eye);
+    };
     for (const Ticket& ticket : tickets) {
+        const std::vector<SauceRow> rows = sauceRows(*ticket.order);
+        for (size_t r = 0; r < rows.size(); ++r) {
+            const Model* bottle = orderBurgerView.GetBottle(rows[r].type);
+            if (!bottle) continue;
+            const glm::vec4 row = sauceRowRect(rows.size(), r);
+            drawBottle(*bottle, inside(ticket.rect, glm::vec4(kTicketSauceBottle.x, row.y + kTicketSauceBottle.y,
+                                                              kTicketSauceBottle.z, kTicketSauceBottle.w)));
+        }
         const glm::vec4 area = inside(ticket.rect, kTicketBurgerArea);
         const int x = static_cast<int>(std::round(area.x));
         const int w = static_cast<int>(std::round(area.z));
@@ -1611,6 +1840,8 @@ void PlayScene::UpdateIntro(float deltaTime) {
     // Enter를 기다리는 동안에도 캐릭터 동작(숨쉬기·호통)은 실제 시간으로 계속 재생한다 (위치는 컷신 시간을 따른다)
     const float animationStep = intro.IsHolding() ? deltaTime : step;
     UpdateIntroActors(animationStep, deltaTime);
+    for (Door* door : swingDoors)
+        if (door) door->Update(step);
     if (squidwardLoaded) squidward.Update(animationStep);
 
     // 점검용 캡처: 대사 끝에서 기다리는 모습을 찍고 1초 뒤 Enter를 누른 것처럼 넘긴다
@@ -1674,6 +1905,7 @@ void PlayScene::UpdateIntroActors(float step, float realDelta) {
             if (!krabsDoorPlayed) {
                 krabsDoorPlayed = true;
                 SoundManager::PlaySFX("door", 0.7f);
+                if (Door* office = swingDoors[2]) office->SetOpen(true);
             }
             if (walkedIn < length) {
                 krabsFeet = krabsPath.PointAt(walkedIn);
@@ -1702,6 +1934,7 @@ void PlayScene::UpdateIntroActors(float step, float realDelta) {
                 if (!krabsLeftPlayed) {
                     krabsLeftPlayed = true;
                     SoundManager::PlaySFX("door", 0.6f);
+                    if (Door* office = swingDoors[2]) office->SetOpen(false);
                 }
             }
         } else {
@@ -1735,6 +1968,8 @@ void PlayScene::FrameIntroActors() {
 
 void PlayScene::EndIntro() {
     introActive = false;
+    for (Door* door : swingDoors) // 컷신을 건너뛰어도 문은 닫힌 채로 시작한다
+        if (door) door->SetOpen(false);
     player.idleClipOverride.clear();
     introShownLine = nullptr;
     krabs.visible = false;

@@ -130,9 +130,6 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
     std::vector<FaceIndex> face;
     constexpr const char* shopSignGlassPart = "__shop_sign_glass";
     std::vector<MeshVertex> shopSignGlassVertices;
-    std::vector<MeshVertex> kitchenHallDoorVertices;
-    std::vector<MeshVertex> kitchenStorageDoorVertices;
-    std::vector<MeshVertex> kitchenOfficeDoorVertices;
 
     const char* cursor = contents.data();
     const char* const fileEnd = cursor + contents.size();
@@ -194,9 +191,6 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
                 const glm::vec3 centroid = (a + positions[tri[1].position] + positions[tri[2].position]) / 3.0f;
                 auto& triangleBucket = krustyKrab && KrustyKrabRules::ShopSignWindow(currentMaterial, centroid)
                     ? shopSignGlassVertices : *bucket;
-                const bool kitchenHallDoor = krustyKrab && KrustyKrabRules::HallDoor(currentMaterial, centroid);
-                const bool kitchenStorageDoor = krustyKrab && KrustyKrabRules::StorageDoor(currentMaterial);
-                const bool kitchenOfficeDoor = krustyKrab && KrustyKrabRules::OfficeDoor(currentMaterial, centroid);
                 const bool hiddenClutter = krustyKrab && (KrustyKrabRules::RemovedKitchenCabinet(currentMaterial) ||
                     KrustyKrabRules::ReplacedFork(currentMaterial, centroid) ||
                     KrustyKrabRules::ReplacedSauceBottles(currentMaterial, centroid) ||
@@ -212,9 +206,6 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
                     v.normal = index.normal >= 0 ? normals[index.normal] : faceNormal;
                     if (index.uv >= 0) v.uv = uvs[index.uv];
                     if (!hiddenClutter) triangleBucket.push_back(v);
-                    if (kitchenHallDoor) kitchenHallDoorVertices.push_back(v);
-                    if (kitchenStorageDoor) kitchenStorageDoorVertices.push_back(v);
-                    if (kitchenOfficeDoor) kitchenOfficeDoorVertices.push_back(v);
                 }
             }
         }
@@ -223,28 +214,6 @@ bool Model::LoadObj(const std::string& path, bool krustyKrab) {
     if (buckets.empty()) {
         std::cerr << "[Model] OBJ에 면이 없음: " << path << "\n";
         return false;
-    }
-
-    kitchenHallDoorMesh.reset();
-    if (!kitchenHallDoorVertices.empty()) {
-        std::vector<uint32_t> indices(kitchenHallDoorVertices.size());
-        for (uint32_t i = 0; i < indices.size(); ++i) indices[i] = i;
-        kitchenHallDoorMesh = std::make_unique<Mesh>();
-        kitchenHallDoorMesh->Upload(kitchenHallDoorVertices, indices);
-    }
-    kitchenStorageDoorMesh.reset();
-    if (!kitchenStorageDoorVertices.empty()) {
-        std::vector<uint32_t> indices(kitchenStorageDoorVertices.size());
-        for (uint32_t i = 0; i < indices.size(); ++i) indices[i] = i;
-        kitchenStorageDoorMesh = std::make_unique<Mesh>();
-        kitchenStorageDoorMesh->Upload(kitchenStorageDoorVertices, indices);
-    }
-    kitchenOfficeDoorMesh.reset();
-    if (!kitchenOfficeDoorVertices.empty()) {
-        std::vector<uint32_t> indices(kitchenOfficeDoorVertices.size());
-        for (uint32_t i = 0; i < indices.size(); ++i) indices[i] = i;
-        kitchenOfficeDoorMesh = std::make_unique<Mesh>();
-        kitchenOfficeDoorMesh->Upload(kitchenOfficeDoorVertices, indices);
     }
 
     if (!shopSignGlassVertices.empty()) {

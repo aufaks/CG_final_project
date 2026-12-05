@@ -32,7 +32,7 @@ class FryBag : public PickupObject {
 public:
     explicit FryBag(std::unique_ptr<Model> model) : PickupObject(std::move(model), glm::mat4(1.0f)) {}
 
-    bool CanFill() const { return tray && !coral; }
+    bool CanFill() const { return !coral; } // 트레이에 올리지 않아도 담을 수 있다
     void Fill(CoralBatch contents) { coral = std::move(contents); }
     std::optional<CookState> GetFryState() const {
         return coral ? std::optional<CookState>(coral->GetState()) : std::nullopt;

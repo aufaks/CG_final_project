@@ -295,8 +295,13 @@ void Player::Update(float deltaTime) {
     UpdateLook();
     const glm::vec3 before = transform.position;
     UpdateMovement(deltaTime);
-    UpdateWalkAnimation(deltaTime, transform.position != before, moveSpeed);
+    UpdateWalkAnimation(deltaTime, transform.position != before, CurrentMoveSpeed());
     SyncCamera();
+}
+
+float Player::CurrentMoveSpeed() const {
+    const bool sprinting = InputManager::GetKey(GLFW_KEY_LEFT_SHIFT) || InputManager::GetKey(GLFW_KEY_RIGHT_SHIFT);
+    return sprinting ? moveSpeed * sprintMultiplier : moveSpeed;
 }
 
 void Player::UpdateScripted(float deltaTime, const glm::vec3& feetPosition, float yawDegrees) {
@@ -323,7 +328,7 @@ void Player::UpdateMovement(float deltaTime) {
     if (InputManager::GetKey(GLFW_KEY_D)) move += camera.GetRight();
     if (InputManager::GetKey(GLFW_KEY_A)) move -= camera.GetRight();
     if (glm::length(move) > 0.0f) {
-        const glm::vec3 delta = glm::normalize(move) * moveSpeed * deltaTime;
+        const glm::vec3 delta = glm::normalize(move) * CurrentMoveSpeed() * deltaTime;
         transform.position = collisionWorld ? collisionWorld->Move(transform.position, delta, collisionRadius, collisionHeight)
                                             : transform.position + delta;
     }

@@ -75,6 +75,21 @@ int main() {
     assert(repeatedSauce.MatchesRecipe(Recipe{"소스 두 번", {IngredientType::Ketchup, IngredientType::Ketchup}, true}));
     assert(!repeatedSauce.MatchesRecipe(Recipe{"소스 한 번", {IngredientType::Ketchup}, true}));
 
+    // 주문표 소스(x n)는 빵 사이 어디에 뿌려도 횟수만 맞으면 된다
+    Recipe saucy{"소스 주문", {IngredientType::Bottom_Bun, IngredientType::Patty, IngredientType::Top_Bun}, true};
+    saucy.ketchup = 2;
+    saucy.mustard = 1;
+    BurgerData anywhere;
+    anywhere.AddIngredient(IngredientType::Bottom_Bun);
+    anywhere.AddIngredient(IngredientType::Ketchup);
+    anywhere.AddIngredient(IngredientType::Patty, CookState::Cooked);
+    anywhere.AddIngredient(IngredientType::Mustard);
+    anywhere.AddIngredient(IngredientType::Ketchup);
+    anywhere.AddIngredient(IngredientType::Top_Bun);
+    assert(anywhere.MatchesRecipe(saucy));
+    saucy.mustard = 0;
+    assert(!anywhere.MatchesRecipe(saucy));
+
     BurgerData copied = burger;
     burger.AddIngredient(IngredientType::Patty, CookState::Burnt);
     assert(copied.MatchesRecipe(recipe));

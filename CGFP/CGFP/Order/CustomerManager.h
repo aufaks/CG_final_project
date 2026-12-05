@@ -41,8 +41,16 @@ public:
 
     float orderMarkerSize = 0.3f;  // 카드 한 변(월드)
     float orderMarkerGap = 0.12f;  // 정수리와 카드 아랫변 사이 간격(월드)
-    // 앉아서 기다리는 손님을 모두 밥 먹게 한다. 음식 서빙이 생기기 전 테스트용 (PlayScene F 키)
+    // 앉아서 기다리는 손님을 모두 밥 먹게 한다. 디버그용 (PlayScene F 키)
     int StartEatingAll();
+    // 이 자리에 앉아 음식을 기다리는 손님 (주문을 마쳤고 아직 못 받음). 없으면 nullptr
+    Customer* GetServableCustomer(int seatIndex) const;
+    // 음식을 받은 손님이 먹기 시작한다. 앉아서 기다리는 손님이 아니면 false
+    bool Serve(Customer& customer);
+    int GetSeatCount() const { return static_cast<int>(seats.size()); }
+    // 이 자리에서 기다리는 손님을 조준했을 때 흰 외곽선을 그린다
+    // ("skinned_outline" 셰이더가 Use되고 uView·uProjection이 설정된 상태에서 부른다)
+    void RenderOutline(ShaderManager& shaders, int seatIndex) const;
 
     int GetTeamCount() const { return static_cast<int>(customers.size()); }
     const std::vector<Seat>& GetSeats() const { return seats; }

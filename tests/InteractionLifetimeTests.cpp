@@ -109,7 +109,7 @@ int main() {
         fryer.Update(30.0f);
         assert(basket.GetFryState() == CookState::Cooked);
         FryBag bag(std::make_unique<Model>());
-        assert(!basket.CanUseOn(player, bag));
+        assert(basket.CanUseOn(player, bag)); // 트레이에 올리지 않은 봉투에도 담을 수 있다
         TrayPickup tray(std::make_unique<Model>());
         player.heldObject = nullptr;
         bag.OnInteract(player);
@@ -195,7 +195,8 @@ int main() {
         TrayPickup tray(std::make_unique<Model>());
         auto lid = std::make_unique<CupAccessoryPickup>(CupAccessory::Lid, std::make_unique<Model>());
         auto straw = std::make_unique<CupAccessoryPickup>(CupAccessory::Straw, std::make_unique<Model>());
-        assert(!cup.CanReceiveItem(*lid));
+        assert(cup.CanReceiveItem(*lid)); // 트레이 밖에서도 뚜껑을 끼울 수 있다
+        assert(!cup.CanReceiveItem(*straw));
         cup.UseOn(player, &tray);
         assert(cup.HasCola() && tray.GetCup() == &cup && player.heldObject == nullptr);
         assert(!cup.IsDrinkComplete() && !cup.CanReceiveItem(*straw));
@@ -221,8 +222,7 @@ int main() {
         player.camera.position = glm::vec3(-1, 0, 0);
         player.camera.yaw = 0.0f;
         InteractionSystem interactions;
-        interactions.Add(std::make_unique<Door>(Collider(glm::vec3(-0.1f), glm::vec3(0.1f)),
-            glm::vec3(-1), glm::vec3(1), nullptr));
+        interactions.Add(std::make_unique<Door>(Collider(glm::vec3(-0.1f), glm::vec3(0.1f))));
         const auto hint = [&] {
             interactions.Update(player, true, 1.5f);
             return interactions.GetHint(player);
@@ -357,22 +357,19 @@ int main() {
                 local(glm::vec3(wall.maxX, -109.0f, wall.maxZ)))};
             Player player;
             InteractionSystem interactions;
-            auto door = std::make_unique<Door>(Collider(local(layout.min), local(layout.max)),
-                local(layout.first), local(layout.second), nullptr);
+            auto door = std::make_unique<Door>(Collider(local(layout.min), local(layout.max)));
             auto* doorPtr = door.get();
             interactions.Add(std::move(door));
             const glm::vec3 axis = alongX ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
-            for (float side : {-1.0f, 1.0f}) {
+            bool expectedOpen = false;
+            for (float side : {-1.0f, 1.0f}) { // 양쪽에서 E를 누를 때마다 열림·닫힘이 바뀐다
                 player.camera.position = axis * side;
                 player.camera.yaw = alongX ? (side < 0 ? 0.0f : 180.0f) : (side < 0 ? 90.0f : -90.0f);
-                const glm::vec3 first = local(layout.first);
-                const glm::vec3 second = local(layout.second);
-                player.transform.position = glm::dot(first, player.camera.position) > 0.0f ? first : second;
-                const glm::vec3 destination = player.transform.position == first ? second : first;
                 interactKey = true;
                 interactions.Update(player, true, 1.5f, walls);
                 interactKey = false;
-                assert(interactions.Focused() == doorPtr && player.transform.position == destination);
+                expectedOpen = !expectedOpen;
+                assert(interactions.Focused() == doorPtr && doorPtr->IsOpen() == expectedOpen);
             }
         };
         checkDoor(kHallDoor, kCollisionRects[3], false);
@@ -515,14 +512,35 @@ int main() {
     cup.OnInteract(player);
     assert(player.heldObject == &cup && cup.GetTray() == nullptr && cupTray.GetCup() == nullptr);
     player.heldObject = nullptr;
-    // 사장실 문 하나를 양쪽에서 사용하면 반대편으로 이동한다.
-    const auto& office = KrustyKrabLayout::kOfficeDoor;
-    Door officeDoor(Collider(office.min, office.max), office.first, office.second, nullptr);
-    player.transform.position = office.first;
-    officeDoor.OnInteract(player);
-    assert(player.transform.position == office.second);
-    officeDoor.OnInteract(player);
-    assert(player.transform.position == office.first);
+    // 사장실 문: E로 열면 경첩을 축으로 돌고 문 자리가 뚫리며, 다시 누르면 닫혀 막힌다.
+    {
+        const auto& office = KrustyKrabLayout::kOfficeDoor;
+        CollisionWorld doorWorld;
+        const size_t gate = doorWorld.AddGate(Collider(office.min, office.max));
+        DoorSwing swing;
+        swing.hinge = glm::vec3(office.hinge.x, 0.0f, office.hinge.y);
+        swing.openDegrees = office.openDegrees;
+        Door officeDoor(Collider(office.min, office.max), nullptr, swing, &doorWorld, gate);
+        const glm::vec3 kitchenSide = office.first;
+        const glm::vec3 through(office.second.x - office.first.x, 0.0f, 0.0f);
+        assert(doorWorld.Move(kitchenSide, through, 0.5f, 1.0f).x < office.min.x); // 닫힘: 막힌다
+        const glm::vec3 position = player.transform.position;
+        officeDoor.OnInteract(player);
+        assert(officeDoor.IsOpen() && player.transform.position == position); // 순간이동하지 않는다
+        assert(doorWorld.Move(kitchenSide, through, 0.5f, 1.0f).x > office.max.x); // 열림: 지나간다
+        officeDoor.Update(Door::kSwingSeconds * 0.5f);
+        assert(officeDoor.GetAngle() > 0.0f && officeDoor.GetAngle() < office.openDegrees);
+        officeDoor.Update(Door::kSwingSeconds);
+        assert(std::abs(officeDoor.GetAngle() - office.openDegrees) < 0.001f);
+        // 경첩은 돌아도 제자리에 있다
+        const glm::vec3 hinge = glm::vec3(officeDoor.GetMatrix() * glm::vec4(swing.hinge, 1.0f));
+        assert(glm::length(hinge - swing.hinge) < 0.001f);
+        officeDoor.OnInteract(player);
+        assert(!officeDoor.IsOpen());
+        assert(doorWorld.Move(kitchenSide, through, 0.5f, 1.0f).x < office.min.x);
+        officeDoor.Update(Door::kSwingSeconds);
+        assert(std::abs(officeDoor.GetAngle()) < 0.001f);
+    }
     // 놓은 위치에서 낙하하고 바닥에 멈추며 다시 집을 수 있다.
     auto fallingItem = std::make_unique<PickupObject>(std::make_unique<Model>(), glm::mat4(1.0f));
     const glm::mat4 hand = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -738,5 +756,36 @@ int main() {
     firstTrayPtr->Destroy();
     interactions.RemoveDestroyed(player);
     assert(surfacePtr->CanFocus(player));
+    interactions.Clear(player);
+
+    // 접시 없이 아랫번 위에 바로 재료를 쌓고, 빈 아랫번은 접시에 올릴 수도 있다.
+    auto bun = PlatePickup::MakeBottomBun(std::make_unique<Model>());
+    auto lettuce = std::make_unique<IngredientPickup>(IngredientType::Lettuce, std::make_unique<Model>());
+    auto* bunPtr = bun.get();
+    auto* lettucePtr = lettuce.get();
+    interactions.Add(std::move(bun));
+    interactions.Add(std::move(lettuce));
+    assert(bunPtr->IsBareBun() && bunPtr->GetBurgerData().GetIngredients().size() == 1);
+    player.heldObject = lettucePtr;
+    assert(lettucePtr->CanUseOn(player, *bunPtr));
+    lettucePtr->UseOn(player, bunPtr);
+    assert(!player.heldObject && !bunPtr->IsBareBun());
+    assert(bunPtr->GetBurgerData().GetIngredients().size() == 2);
+    assert(bunPtr->GetBurgerData().GetIngredients()[0].type == IngredientType::Bottom_Bun);
+    assert(bunPtr->CanSecondaryInteract(player));
+    bunPtr->OnSecondaryInteract(player);
+    assert(player.heldObject == lettucePtr && bunPtr->IsBareBun());
+    player.heldObject = nullptr;
+
+    auto realPlate = std::make_unique<PlatePickup>(std::make_unique<Model>());
+    auto* realPlatePtr = realPlate.get();
+    interactions.Add(std::move(realPlate));
+    player.heldObject = bunPtr;
+    assert(bunPtr->CanUseOn(player, *realPlatePtr));
+    bunPtr->UseOn(player, realPlatePtr);
+    interactions.RemoveDestroyed(player);
+    assert(!player.heldObject && !interactions.Contains(bunPtr));
+    assert(realPlatePtr->GetBurgerData().GetIngredients().size() == 1);
+    assert(realPlatePtr->GetBurgerData().GetIngredients()[0].type == IngredientType::Bottom_Bun);
     interactions.Clear(player);
 }

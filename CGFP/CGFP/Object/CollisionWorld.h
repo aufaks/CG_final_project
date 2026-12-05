@@ -12,6 +12,7 @@ public:
         obstacles.clear();
         supports.clear();
         dropObstacles.clear();
+        gates.clear();
         dropFloorHeight.reset();
     }
     void SetDropFloorHeight(float height) { dropFloorHeight = height; }
@@ -19,6 +20,18 @@ public:
     void AddSupport(const Collider& surface) { supports.push_back(surface); }
     void AddDropObstacle(const Collider& obstacle) { dropObstacles.push_back(obstacle); }
     const std::vector<Collider>& GetObstacles() const { return obstacles; }
+    // 여닫는 문 자리: 닫혀 있을 때만 이동·카메라·떨어뜨린 물건을 막는다 (처음엔 닫힘)
+    size_t AddGate(const Collider& gate) {
+        gates.push_back({ gate, false });
+        return gates.size() - 1;
+    }
+    // 움직이는 문짝처럼 막는 범위가 바뀌는 자리
+    void SetGateCollider(size_t index, const Collider& collider) {
+        if (index < gates.size()) gates[index].collider = collider;
+    }
+    void SetGateOpen(size_t index, bool open) {
+        if (index < gates.size()) gates[index].open = open;
+    }
 
     // 위에서 내려오는 물건이 이번 프레임에 통과한 지지면 중 가장 높은 곳을 찾는다.
     float LandingHeight(const Collider& before, const Collider& after, float floorY) const {
@@ -39,7 +52,7 @@ public:
         if (sweep) {
             const glm::vec3 delta = center - anchor;
             float closest = 1.0f;
-            for (const Collider& obstacle : dropObstacles) {
+            ForEach(dropObstacles, [&](const Collider& obstacle) {
                 const glm::vec3 low = obstacle.min - half, high = obstacle.max + half;
                 float enter = 0.0f, exit = 1.0f;
                 for (int axis = 0; axis < 3; ++axis) {
@@ -54,16 +67,16 @@ public:
                     }
                 }
                 if (enter <= exit && enter <= 1.0f) closest = std::min(closest, enter);
-            }
+            });
             center = anchor + delta * closest;
         }
         // 기준점이 있는 쪽을 우선해 겹친 물건을 벽 또는 가구 밖으로 밀어낸다.
         for (int pass = 0; pass < 8; ++pass) {
             bool moved = false;
-            for (const Collider& obstacle : dropObstacles) {
+            ForEach(dropObstacles, [&](const Collider& obstacle) {
                 const glm::vec3 low = obstacle.min - half, high = obstacle.max + half;
                 if (center.x <= low.x || center.x >= high.x || center.y <= low.y || center.y >= high.y ||
-                    center.z <= low.z || center.z >= high.z) continue;
+                    center.z <= low.z || center.z >= high.z) return;
                 float best = 1e30f;
                 int bestAxis = 0;
                 float bestPosition = center.x;
@@ -78,7 +91,7 @@ public:
                 }
                 center[bestAxis] = bestPosition;
                 moved = true;
-            }
+            });
             if (!moved) break;
         }
         return center - (bounds.min + bounds.max) * 0.5f;
@@ -89,7 +102,7 @@ public:
         const glm::vec3 delta = desired - eye;
         float closest = 1.0f;
         constexpr float margin = 0.015f;
-        for (const Collider& obstacle : obstacles) {
+        ForEach(obstacles, [&](const Collider& obstacle) {
             float enter = 0.0f, exit = 1.0f;
             for (int axis = 0; axis < 3; ++axis) {
                 const float low = obstacle.min[axis] - margin;
@@ -106,7 +119,7 @@ public:
                 }
             }
             if (enter <= exit && enter <= 1.0f) closest = std::min(closest, enter);
-        }
+        });
         return eye + delta * closest;
     }
 
@@ -115,10 +128,10 @@ public:
         const float tangent = std::tan(fovDegrees * 0.00872664626f);
         const float cornerFactor = std::sqrt(1.0f + tangent * tangent * (1.0f + aspect * aspect));
         float distance = preferred * cornerFactor / 0.9f;
-        for (const Collider& obstacle : obstacles) {
+        ForEach(obstacles, [&](const Collider& obstacle) {
             const glm::vec3 nearest = glm::clamp(position, obstacle.min, obstacle.max);
             distance = std::min(distance, glm::length(position - nearest));
-        }
+        });
         return std::max(0.001f, std::min(preferred, distance * 0.9f / cornerFactor));
     }
 
@@ -131,11 +144,11 @@ public:
             const float amount = delta[axis];
             if (amount == 0.0f) continue;
             float target = position[axis] + amount;
-            for (const Collider& obstacle : obstacles) {
-                if (position.y + height <= obstacle.min.y || position.y >= obstacle.max.y) continue;
+            ForEach(obstacles, [&](const Collider& obstacle) {
+                if (position.y + height <= obstacle.min.y || position.y >= obstacle.max.y) return;
                 const float sideMin = obstacle.min[side] - radius;
                 const float sideMax = obstacle.max[side] + radius;
-                if (position[side] <= sideMin || position[side] >= sideMax) continue;
+                if (position[side] <= sideMin || position[side] >= sideMax) return;
                 const float low = obstacle.min[axis] - radius;
                 const float high = obstacle.max[axis] + radius;
                 if (amount > 0.0f && position[axis] <= low && target > low)
@@ -143,12 +156,22 @@ public:
                 else if (amount < 0.0f && position[axis] >= high && target < high)
                     target = std::max(target, high + clearance);
                 // 이미 겹친 상태에서 시작한 경우 탈출을 막지 않는다.
-            }
+            });
             position[axis] = target;
         }
         return position;
     }
 private:
+    struct Gate { Collider collider; bool open; };
+    // list의 장애물과 닫힌 문 자리를 차례로 넘긴다
+    template <typename Visit>
+    void ForEach(const std::vector<Collider>& list, Visit&& visit) const {
+        for (const Collider& collider : list) visit(collider);
+        for (const Gate& gate : gates)
+            if (!gate.open) visit(gate.collider);
+    }
+
+    std::vector<Gate> gates;
     std::vector<Collider> obstacles;
     std::vector<Collider> supports;
     std::vector<Collider> dropObstacles;

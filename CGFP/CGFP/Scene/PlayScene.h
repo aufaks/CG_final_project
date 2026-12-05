@@ -14,11 +14,13 @@
 #include "Order/DayManager.h"
 #include "Order/OrderManager.h"
 #include "Order/OrderBurgerView.h"
+#include "Order/Serving.h"
 #include "Render/Model.h"
 #include "Render/UI.h"
 #include "Scene/Scene.h"
 #include "Scene/PauseMenu.h"
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,6 +28,7 @@
 
 class Ray;
 class PickupObject;
+class Door;
 enum class CupAccessory;
 
 class PlayScene : public Scene {
@@ -56,6 +59,7 @@ private:
     void SetupCoralFryer();
     void SetupPlateStack();
     void SetupCollisions();
+    void LoadMapDoors(); // SetupCollisions 뒤에 부른다 (막는 문의 충돌을 더한다)
     void DispenseTray();
     void DispenseCup();
     void DispenseCupAccessory(CupAccessory type);
@@ -100,6 +104,7 @@ private:
     // 정해 둔 시각마다 <폴더>/cutscene_NN.ppm으로 저장하고 종료한다
     bool cutsceneCapture = false;
     bool kitchenCapture = false; // CGFP_CAPTURE_KITCHEN: 주방 배치를 1인칭으로 몇 장 찍는다
+    bool captureInteract = false; // 캡처 중에도 조준·외곽선을 켠다 (orders_serve 장면)
     bool ordersCapture = false;  // CGFP_CAPTURE_ORDERS: 손님 주문이 쌓일 때까지 기다리며 홀을 몇 장 찍는다
     size_t cutsceneCaptureIndex = 0;
     float cutsceneCaptureClock = 0.0f;
@@ -112,6 +117,9 @@ private:
     bool captureSaveThisFrame = false;
 
     std::unique_ptr<Model> map;
+    std::vector<std::unique_ptr<Model>> mapDoors; // kMapDoorFiles 순서. 못 읽은 문은 nullptr
+    std::array<Door*, 3> swingDoors{};  // 여닫는 문 (홀·창고·사장실, interactions 소유). mapDoors 앞 세 개를 돌려 그린다
+    std::array<size_t, 3> doorGates{};  // 그 문들의 문 자리 (collisions의 gate 번호)
     std::unique_ptr<Model> hatModel; // 스폰지밥 머리에 쓴 집게리아 모자
     std::unique_ptr<Model> sodaDispenser;
     glm::mat4 sodaDispenserMatrix{1.0f};

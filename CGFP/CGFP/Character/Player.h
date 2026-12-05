@@ -59,6 +59,7 @@ public:
     InteractableObject* heldObject = nullptr;
 
     float moveSpeed = 3.0f;
+    float sprintMultiplier = 1.7f; // Shift를 누르고 있으면 이 배수로 달린다
     // 마우스 감도 (픽셀당 도). 타이틀 설정 창의 감도 막대가 바꾸고, 모든 플레이어가 같이 쓴다
     static constexpr float kDefaultMouseSensitivity = 0.05f;
     inline static float mouseSensitivity = kDefaultMouseSensitivity;
@@ -66,6 +67,7 @@ public:
 private:
     void UpdateLook();
     void UpdateMovement(float deltaTime);
+    float CurrentMoveSpeed() const; // Shift를 누르면 달리기 속도
     void SyncCamera();
     void UpdateWalkAnimation(float deltaTime, bool moving, float speed); // speed: 걷기 클립 배속을 맞출 이동 속도
     glm::mat4 GetPartMatrix(int part) const; // OBJ 좌표계에서 부위의 관절 회전

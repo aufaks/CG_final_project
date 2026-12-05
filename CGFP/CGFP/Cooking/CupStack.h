@@ -113,7 +113,7 @@ private:
 
 inline bool CupPickup::CanReceiveItem(const PickupObject& item) const {
     const auto* accessory = dynamic_cast<const CupAccessoryPickup*>(&item);
-    if (!tray || !HasCola() || !accessory) return false;
+    if (!HasCola() || !accessory) return false; // 트레이 밖에서도 뚜껑·빨대를 끼운다
     return accessory->GetType() == CupAccessory::Lid ? !lid : lid && !straw;
 }
 

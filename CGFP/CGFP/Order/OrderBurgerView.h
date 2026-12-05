@@ -74,9 +74,29 @@ public:
         return stack.height * std::cos(pitch) + 2.0f * stack.radius * std::sin(pitch);
     }
 
+    // 주문표의 소스 줄에 그리는 소스통 (케첩·머스타드). 없거나 못 읽으면 nullptr
+    const Model* GetBottle(IngredientType type) {
+        if (type != IngredientType::Ketchup && type != IngredientType::Mustard) return nullptr;
+        const size_t index = type == IngredientType::Ketchup ? 0 : 1;
+        if (bottleFailed[index]) return nullptr;
+        if (!bottles[index]) {
+            auto model = std::make_unique<Model>();
+            const char* path = index == 0 ? "obj/imported/burger-ingredients/KetchupBottle.obj"
+                                          : "obj/imported/burger-ingredients/MustardBottle.obj";
+            if (!model->LoadObj(path)) {
+                bottleFailed[index] = true;
+                return nullptr;
+            }
+            bottles[index] = std::move(model);
+        }
+        return bottles[index].get();
+    }
+
     void Release() {
         for (auto& model : models) model.reset();
         failed.fill(false);
+        for (auto& model : bottles) model.reset();
+        bottleFailed.fill(false);
     }
 
 private:
@@ -109,4 +129,6 @@ private:
 
     std::array<std::unique_ptr<Model>, kTypeCount> models;
     std::array<bool, kTypeCount> failed{};
+    std::array<std::unique_ptr<Model>, 2> bottles; // 케첩, 머스타드
+    std::array<bool, 2> bottleFailed{};
 };

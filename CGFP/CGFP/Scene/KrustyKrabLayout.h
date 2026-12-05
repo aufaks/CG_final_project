@@ -6,6 +6,20 @@
 // 집게리아 OBJ의 배치 정보. 좌표는 별도 표기하지 않으면 OBJ 원본 기준이다.
 namespace KrustyKrabLayout {
 inline constexpr const char* kMapPath = "obj/imported/krusty-krab-interior/Krusty_Krab_Interior.obj";
+// 맵에서 떼어 내 따로 그리는 문들 (Blender에서 맵과 같은 좌표로 내보냈다). 맵과 같은 행렬로 그린다.
+// 앞의 세 개는 E로 여닫는 문(kHallDoor·kStorageDoor·kOfficeDoor)의 문짝이라 Door가 돌려서 그리고,
+// blocks가 켜진 문은 열리지 않는 벽처럼 그 자리를 막는다 (정문 틀은 두 유리문이 막는다)
+inline constexpr const char* kMapDoorDir = "obj/imported/krusty-krab-interior/doors/";
+struct MapDoorFile { const char* name; bool blocks; };
+inline constexpr MapDoorFile kMapDoorFiles[] = {
+    { "KitchenHall.obj", false }, // 홀 ↔ 주방
+    { "Freezer.obj", false },     // 주방 ↔ 창고 (문짝만. 틀은 FreezerFrame)
+    { "Office.obj", false },      // 주방 ↔ 사장실
+    { "BathroomWall.obj", true }, { "EastWall.obj", true },
+    { "FrontLeft.obj", true }, { "FrontRight.obj", true }, { "FrontFrame.obj", false },
+    { "Stall1.obj", true }, { "Stall2.obj", true }, { "FreezerFrame.obj", false },
+    { "KitchenHallFrame.obj", false }, { "OfficeFrame.obj", false }, // 홀·사장실 문틀 (문짝은 위 KitchenHall·Office)
+};
 inline constexpr float kMapDisplayScale = 600.0f;
 inline constexpr float kFloorY = -125.5f;
 // 바닥 메시의 윗면은 구역별로 -125.459~-125.451이다. 얇은 물건이 묻히지 않게 약간 띄운다.
@@ -27,10 +41,15 @@ inline constexpr float kSeatRadius = 1.6f;
 inline const glm::vec3 kRackHook(-2559.415f, -113.885f, 2616.975f);
 inline constexpr float kBottleScale = 17.6f;
 inline const glm::vec3 kSaucePositions[] = { {-2559.55f, -121.72f, 2617.4f}, {-2559.55f, -121.72f, 2620.6f} };
-struct DoorLayout { glm::vec3 min, max, first, second; };
-inline const DoorLayout kHallDoor = { {-2593.2f,-125.6f,2600.2f}, {-2586.9f,-113.8f,2601.7f}, {-2590.0f,kFloorY,2597.8f}, {-2590.0f,kFloorY,2603.8f} };
-inline const DoorLayout kStorageDoor = { {-2585.2f,-125.6f,2628.6f}, {-2576.3f,-114.4f,2631.1f}, {-2580.8f,kFloorY,2626.6f}, {-2580.8f,kFloorY,2633.2f} };
-inline const DoorLayout kOfficeDoor = { {-2558.1f,-125.6f,2604.0f}, {-2557.0f,-113.8f,2610.1f}, {-2560.6f,kFloorY,2607.0f}, {-2554.2f,kFloorY,2607.0f} };
+// 여닫는 문: min·max = 조준 범위이자 문 자리 (벽 충돌에서 잘라 내고, 닫혀 있을 때만 막는다),
+// first·second = 문 양쪽의 빈 바닥, hinge = 경첩 (x, z), openDegrees = 열린 각도 (Y축 회전, 부호가 여는 방향)
+struct DoorLayout { glm::vec3 min, max, first, second; glm::vec2 hinge; float openDegrees; };
+// 홀 문: 왼쪽 경첩, 홀 쪽(-z)으로 연다
+inline const DoorLayout kHallDoor = { {-2593.2f,-125.6f,2600.2f}, {-2586.9f,-113.8f,2601.7f}, {-2590.0f,kFloorY,2597.8f}, {-2590.0f,kFloorY,2603.8f}, {-2592.375f,2600.735f}, 90.0f };
+// 냉동 창고 문: 손잡이 반대쪽(왼쪽) 경첩, 창고 쪽(+z)으로 연다
+inline const DoorLayout kStorageDoor = { {-2585.2f,-125.6f,2628.6f}, {-2576.3f,-114.4f,2631.1f}, {-2580.8f,kFloorY,2626.6f}, {-2580.8f,kFloorY,2633.2f}, {-2584.12f,2630.19f}, -90.0f };
+// 사장실 문: 홀 쪽 끝 경첩, 사장실 쪽(+x)으로 연다
+inline const DoorLayout kOfficeDoor = { {-2558.1f,-125.6f,2604.0f}, {-2557.0f,-113.8f,2610.1f}, {-2560.6f,kFloorY,2607.0f}, {-2554.2f,kFloorY,2607.0f}, {-2557.325f,2604.73f}, 90.0f };
 struct FryerWellLayout {
     glm::vec3 min, max;
     glm::vec3 basket, oil, valve;

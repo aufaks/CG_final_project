@@ -34,6 +34,8 @@ public:
     bool CanReceiveItem(const PickupObject& item) const override {
         if (count >= kCapacity) return false;
         if (type == IngredientType::Coral) return dynamic_cast<const CoralPickup*>(&item) != nullptr;
+        if (const auto* bun = dynamic_cast<const PlatePickup*>(&item))
+            return type == IngredientType::Bottom_Bun && bun->IsBareBun() && !bun->GetSupport();
         const auto* ingredient = dynamic_cast<const IngredientPickup*>(&item);
         return ingredient && ingredient->GetType() == type && !ingredient->IsOnGrill() &&
                ingredient->GetCookState().value_or(CookState::Raw) == CookState::Raw;

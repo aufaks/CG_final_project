@@ -13,7 +13,7 @@ import math
 import os
 import random
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'CGFP', 'obj', 'imported', 'burger-ingredients')
@@ -21,14 +21,23 @@ S = 512          # 그림 크기
 C = S / 2        # 가운데
 
 
-def radial(fill_at, size=S):
-    """중심에서의 거리 비율 r(0~1, 원 가장자리 = 1)과 각도로 색을 정하는 그림"""
+def octagon_r(r, a):
+    """정팔각형(꼭짓점이 0°, 45°, ...에 있고 꼭짓점이 r=1)에 맞춘 거리: 팔각형 테두리에서 1이 된다"""
+    half = math.pi / 8
+    local = (a % (math.pi / 4)) - half
+    return r * math.cos(local) / math.cos(half)
+
+
+def radial(fill_at, size=S, octagon=False):
+    """중심에서의 거리 비율 r(0~1, 가장자리 = 1)과 각도로 색을 정하는 그림.
+    octagon이면 r을 팔각형 모델 모양에 맞춰 잰다 (테두리가 팔각형 변을 따라간다)"""
     img = Image.new('RGB', (size, size))
     px = img.load()
     for y in range(size):
         for x in range(size):
             dx, dy = (x + 0.5 - C) / C, (y + 0.5 - C) / C
-            px[x, y] = fill_at(math.hypot(dx, dy), math.atan2(dy, dx))
+            r, a = math.hypot(dx, dy), math.atan2(dy, dx)
+            px[x, y] = fill_at(octagon_r(r, a) if octagon else r, a)
     return img
 
 
@@ -87,58 +96,40 @@ def bun(top):
     return img.convert('RGB')
 
 
-def lumps(img, base_dark, base_light, count, seed, size=(10, 20), strength=(70, 70)):
-    """다진 고기 덩어리: 작은 알갱이마다 왼쪽 위는 밝게, 오른쪽 아래는 어둡게 칠해 오돌토돌한 입체감을 낸다"""
+def cartoon_patty(center, edge, side, dots, seed):
+    """만화풍 패티 (스폰지밥 게살버거 패티처럼): 윗면은 단색에 가운데만 살짝 밝게 (외곽선 없음),
+    작고 납작한 점 몇 개. 팔각형 바깥(그림 네 귀퉁이)은 옆면 색: Patty.obj의 옆면 UV가 귀퉁이를 가리킨다
+    (Blender에서 옆면 UV를 (0.95, 0.95)로 모아 두었다). 옆면을 윗면보다 어둡게 해 그림자처럼 보이게 한다"""
+    def color(r, a):
+        if r > 1.0:
+            return side
+        return mix(center, edge, (r - 0.35) / 0.65)
+
+    img = radial(color, octagon=True)
     rnd = random.Random(seed)
-    light = Image.new('L', (S, S), 0)
-    dark = Image.new('L', (S, S), 0)
-    ld, dd = ImageDraw.Draw(light), ImageDraw.Draw(dark)
-    for _ in range(count):
-        x, y, rr = rnd.uniform(0, S), rnd.uniform(0, S), rnd.uniform(*size)
-        o = rr * 0.35
-        dd.ellipse([x - rr + o, y - rr + o, x + rr + o, y + rr + o], fill=strength[0])
-        ld.ellipse([x - rr * 0.8 - o, y - rr * 0.8 - o, x + rr * 0.5 - o, y + rr * 0.5 - o], fill=strength[1])
-    img.paste(base_dark, (0, 0), dark.filter(ImageFilter.GaussianBlur(5)))
-    img.paste(base_light, (0, 0), light.filter(ImageFilter.GaussianBlur(5)))
+    d = ImageDraw.Draw(img)
+    for _ in range(46):  # 납작하고 불규칙한 점
+        r = math.sqrt(rnd.random()) * 0.75 * C
+        a = rnd.random() * math.tau
+        x, y = C + r * math.cos(a), C + r * math.sin(a)
+        w, h = rnd.uniform(4, 9), rnd.uniform(3, 6)
+        d.ellipse([x - w, y - h, x + w, y + h], fill=rnd.choice(dots))
+    return img.filter(ImageFilter.GaussianBlur(1.5))
 
 
 def patty_raw():
-    """핏빛 생고기: 선홍색 다진 고기 결, 드문드문 연분홍 지방 알갱이"""
-    img = radial(lambda r, a: mix((200, 52, 62), (160, 34, 44), (r - 0.6) / 0.4))
-    lumps(img, (120, 18, 30), (236, 108, 116), 380, 11)
-    speckle(img, 70, [(244, 172, 176), (236, 156, 162)], (3.0, 6.0), 12)  # 지방 알갱이
-    return img.filter(ImageFilter.GaussianBlur(0.8))
+    """안 익은 패티: 윗면 #D46737, 옆면 #9E3714"""
+    return cartoon_patty((212, 103, 55), (202, 96, 50), (158, 55, 20), [(184, 82, 40), (228, 128, 84)], 11)
 
 
 def patty_cooked():
-    """구운 고기: 갈색 알갱이 질감, 가장자리는 더 진한 겉면, 진한 그릴 자국"""
-    img = radial(lambda r, a: mix((128, 70, 36), (84, 42, 20), (r - 0.55) / 0.45))
-    lumps(img, (62, 30, 13), (172, 108, 60), 380, 21)
-    marks = Image.new('L', (S, S), 0)
-    d = ImageDraw.Draw(marks)
-    for i in range(-2, 3):  # 그릴 자국: 굵고 끝이 둥근 대각선, 흐리게 번진다
-        off = i * 0.34 * C
-        d.line([(C + off - 0.62 * C, C - off - 0.62 * C), (C + off + 0.62 * C, C - off + 0.62 * C)], fill=210, width=20)
-    img.paste((40, 18, 8), (0, 0), marks.filter(ImageFilter.GaussianBlur(4)))
-    return img.filter(ImageFilter.GaussianBlur(0.8))
+    """익은 패티: 윗면 #A33922. 옆면은 안 익은 패티의 윗면:옆면 밝기 비율을 따라 어둡게"""
+    return cartoon_patty((163, 57, 34), (155, 53, 31), (121, 30, 12), [(138, 44, 24), (184, 80, 54)], 21)
 
 
 def patty_burnt():
-    """탄 고기: 거의 검은 숯 알갱이, 갈라진 틈, 잿빛 얼룩"""
-    img = radial(lambda r, a: mix((42, 32, 26), (20, 16, 14), (r - 0.5) / 0.5))
-    lumps(img, (8, 7, 6), (72, 62, 56), 380, 31)
-    rnd = random.Random(33)
-    d = ImageDraw.Draw(img)
-    for _ in range(14):  # 갈라진 틈: 꺾인 선
-        x, y = C + rnd.uniform(-0.7, 0.7) * C, C + rnd.uniform(-0.7, 0.7) * C
-        a = rnd.uniform(0, math.tau)
-        pts = [(x, y)]
-        for _ in range(4):
-            a += rnd.uniform(-0.8, 0.8)
-            x, y = x + math.cos(a) * 22, y + math.sin(a) * 22
-            pts.append((x, y))
-        d.line(pts, fill=(4, 3, 3), width=3)
-    return img.filter(ImageFilter.GaussianBlur(0.8))
+    """탄 고기: 거의 검은 갈색"""
+    return cartoon_patty((52, 38, 30), (42, 30, 24), (16, 12, 10), [(20, 15, 12), (74, 56, 44)], 31)
 
 
 def cheese():

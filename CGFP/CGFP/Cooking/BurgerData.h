@@ -29,15 +29,42 @@ public:
     const std::vector<BurgerIngredient>& GetIngredients() const { return ingredients; }
     bool IsEmpty() const { return ingredients.empty(); }
 
-    // 현재 기준은 정확한 재료 순서·개수와 모든 패티의 익은 상태다.
+    // 현재 기준은 소스를 뺀 재료의 정확한 순서·개수, 모든 패티의 익은 상태, 케첩·머스타드 횟수다.
+    // 소스는 쌓인 자리와 상관없이 횟수만 본다 (recipe.ingredients에 든 소스와 recipe.ketchup/mustard를 합친 수).
     // 해금 여부와 판매·서빙 가능 여부는 주문 시스템에서 별도로 판단한다.
     bool MatchesRecipe(const Recipe& recipe) const {
-        if (recipe.ingredients.empty() || recipe.ingredients.size() != ingredients.size()) return false;
-        for (std::size_t i = 0; i < ingredients.size(); ++i) {
-            const BurgerIngredient& ingredient = ingredients[i];
-            if (ingredient.type != recipe.ingredients[i]) return false;
+        if (recipe.ingredients.empty() && recipe.ketchup + recipe.mustard == 0) return false;
+        int ketchup = recipe.ketchup, mustard = recipe.mustard;
+        std::vector<IngredientType> expected;
+        for (IngredientType type : recipe.ingredients) {
+            if (type == IngredientType::Ketchup) ++ketchup;
+            else if (type == IngredientType::Mustard) ++mustard;
+            else expected.push_back(type);
+        }
+        std::size_t next = 0;
+        for (const BurgerIngredient& ingredient : ingredients) {
+            if (ingredient.type == IngredientType::Ketchup) { --ketchup; continue; }
+            if (ingredient.type == IngredientType::Mustard) { --mustard; continue; }
+            if (next >= expected.size() || ingredient.type != expected[next++]) return false;
             if (ingredient.type == IngredientType::Patty && ingredient.cookState != CookState::Cooked) return false;
         }
+        return next == expected.size() && ketchup == 0 && mustard == 0;
+    }
+
+    // 순서는 따지지 않고 재료 종류별 개수, 모든 패티의 익은 상태, 소스 횟수만 본다 (서빙 통과 기준).
+    // 순서까지 같으면 MatchesRecipe도 참이다 (팁 기준)
+    bool HasRecipeIngredients(const Recipe& recipe) const {
+        if (recipe.ingredients.empty() && recipe.ketchup + recipe.mustard == 0) return false;
+        constexpr std::size_t kTypes = static_cast<std::size_t>(IngredientType::Coral) + 1;
+        int counts[kTypes] = {};
+        for (IngredientType type : recipe.ingredients) ++counts[static_cast<std::size_t>(type)];
+        counts[static_cast<std::size_t>(IngredientType::Ketchup)] += recipe.ketchup;
+        counts[static_cast<std::size_t>(IngredientType::Mustard)] += recipe.mustard;
+        for (const BurgerIngredient& ingredient : ingredients) {
+            if (ingredient.type == IngredientType::Patty && ingredient.cookState != CookState::Cooked) return false;
+            --counts[static_cast<std::size_t>(ingredient.type)];
+        }
+        for (int count : counts) if (count != 0) return false;
         return true;
     }
 
