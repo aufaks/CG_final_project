@@ -6,6 +6,7 @@
 #include <random>
 #include <vector>
 
+class OrderBurgerView;
 class OrderManager;
 class ShaderManager;
 class Squidward;
@@ -33,9 +34,10 @@ public:
     void Update(float deltaTime, bool acceptNewCustomers);
     void Render(ShaderManager& shaders) const;
     // 주문을 마친 손님 머리 위에 주문 표시를 빌보드(시점 방향: 카메라 위치를 바라봄)로 그린다.
-    // 하얀 둥근 카드 → 남은 시간만큼 높이가 줄어드는 색 카드(초록·노랑·빨강) → 버거 그림 순서로 세 장을 겹친다.
-    // "map" 셰이더가 Use되고 uView·uProjection이 설정된 상태에서 부른다 (uUnlit으로 조명은 끈다)
-    void RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view) const;
+    // 하얀 둥근 카드 → 남은 시간만큼 높이가 줄어드는 색 카드(초록·노랑·빨강)를 겹치고,
+    // 그 앞에 손님이 주문한 버거를 실제 재료 모델로 쌓아 카메라 쪽으로 세워 그린다.
+    // "map" 셰이더가 Use되고 uView·uProjection이 설정된 상태에서 부른다 (카드는 uUnlit으로 조명을 끈다)
+    void RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view, OrderBurgerView& burgerView) const;
 
     float orderMarkerSize = 0.3f;  // 카드 한 변(월드)
     float orderMarkerGap = 0.2f;   // 정수리와 카드 아랫변 사이 간격(월드)

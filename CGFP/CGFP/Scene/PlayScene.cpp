@@ -70,15 +70,36 @@ constexpr float kSquidwardHeight = 1.6f;
 const char* kKrabsGltfPath = "obj/mixamo/anim/Krabs.gltf"; // Blender에서 만든 집게사장 (Idle·Walk·Scold). 없으면 컷신에 안 나온다
 constexpr float kKrabsHeight = 1.6f; // 눈자루 끝까지. 몸통은 스폰지밥보다 조금 작다
 
-// 주문표 UI (1280x720 기준 픽셀, 화면 높이 비율로 늘린다): 화면 위쪽에 하얀 종이가 왼쪽부터 쌓인다
+// 주문표 UI (1280x720 기준 픽셀, 화면 높이 비율로 늘린다): 화면 위쪽에 길쭉한 영수증이 왼쪽부터 쌓인다
 constexpr float kUIReferenceHeight = 720.0f;
-const glm::vec4 kTicketRect(24.0f, 16.0f, 96.0f, 96.0f); // 첫 장 x, y, w, h (머리 위 표시와 같은 정사각형 카드)
+const glm::vec4 kTicketRect(24.0f, 16.0f, 100.0f, 204.0f); // 첫 장 x, y, w, h
 constexpr float kTicketSpacing = 12.0f;
 constexpr float kTicketDropSeconds = 0.35f; // 위에서 내려오는 시간
-const char* kTicketCardPath = "ui/order_card.png";     // 하얀 둥근 카드. 색을 곱해 남은 시간 카드로도 쓴다
-const char* kTicketBurgerPath = "ui/krabby_patty.png"; // 투명 배경 버거
-constexpr float kTicketBurgerScale = 0.8f;             // 카드 대비 버거 가로 크기
+const char* kTicketPaperPath = "ui/order_receipt.png"; // 아래가 톱니로 찢긴 하얀 영수증
+const char* kTicketCardPath = "ui/order_card.png";     // 하얀 둥근 카드 (날짜·시계·돈 패널)
+const glm::vec4 kTicketPaperColor(1.0f, 0.99f, 0.95f, 1.0f);
 const glm::vec4 kTicketShadowColor(0.0f, 0.0f, 0.0f, 0.35f);
+// 영수증 안 배치 (영수증 왼쪽 위 기준): 남은 시간 바 → 점선 → 재료로 쌓은 버거
+const glm::vec4 kTicketTimeBar(10.0f, 12.0f, 80.0f, 10.0f);
+constexpr float kTicketDividerY = 30.0f;
+const glm::vec4 kTicketBurgerArea(6.0f, 34.0f, 88.0f, 156.0f);
+const glm::vec4 kTicketTrackColor(0.86f, 0.85f, 0.80f, 1.0f);
+const glm::vec4 kTicketInkColor(0.70f, 0.68f, 0.62f, 1.0f);
+constexpr float kTicketBurgerMaxSpread = 0.03f; // 주문표에서 층 사이를 벌리는 최대 간격 (모델 단위)
+constexpr float kTicketBurgerPitch = 22.0f;   // 버거를 내려다보는 각도(도)
+constexpr float kTicketBurgerYaw = -30.0f;    // 버거를 돌려 놓는 각도(도). 재료 모양이 잘 보이게
+
+// 불판 위 패티 머리 위 타이머 바 (월드 크기). 카메라를 향하는 빌보드로 그린다
+constexpr float kGrillBarWidth = 0.14f;
+constexpr float kGrillBarHeight = 0.022f;
+constexpr float kGrillBarBorder = 0.004f; // 테두리 두께
+constexpr float kGrillBarGap = 0.06f;     // 패티 윗면과 바 사이 간격
+const glm::vec3 kGrillBarBorderColor(0.08f, 0.06f, 0.05f);
+const glm::vec3 kGrillBarTrackColor(0.30f, 0.27f, 0.25f);
+const glm::vec3 kGrillRawColor(1.00f, 0.72f, 0.20f);    // 익는 중: 주황 바가 차오른다
+const glm::vec3 kGrillCookedColor(0.30f, 0.80f, 0.30f); // 다 익음: 초록에서 시작해
+const glm::vec3 kGrillBurnColor(0.90f, 0.20f, 0.15f);   // 타기 직전 빨강이 되며 줄어든다
+const glm::vec3 kGrillBurntColor(0.15f, 0.12f, 0.10f);  // 탔다
 
 // 손님이 나가는 길 (OBJ 좌표). 자리로 올 때의 경로는 모두 계산대 옆 통로에서 시작해서,
 // 그대로 거꾸로 걸으면 계산대 쪽으로 올라갔다가 줄 선 손님 사이를 가로질러 입구로 내려온다.
@@ -148,6 +169,7 @@ PlayScene::PlayScene(int slot, const SaveData& saved) : PlayScene(slot, saved.da
 PlayScene::PlayScene(int slot, int day, Wallet carriedWallet)
     : saveSlot(slot), wallet(carriedWallet), openingBalance(wallet.GetBalance()) {
     dayManager.day = std::clamp(day, DayManager::kFirstDay, DayManager::kLastDay);
+    orderManager.day = dayManager.day;
 }
 
 void PlayScene::Enter() {
@@ -176,6 +198,8 @@ void PlayScene::Enter() {
     if (GetEnvironmentVariableA("CGFP_CAPTURE", dir, sizeof(dir)) > 0) captureDir = dir;
     cutsceneCapture = !captureDir.empty() && GetEnvironmentVariableA("CGFP_CAPTURE_CUTSCENE", nullptr, 0) > 0;
     kitchenCapture = !captureDir.empty() && !cutsceneCapture && GetEnvironmentVariableA("CGFP_CAPTURE_KITCHEN", nullptr, 0) > 0;
+    ordersCapture = !captureDir.empty() && !cutsceneCapture && !kitchenCapture &&
+                    GetEnvironmentVariableA("CGFP_CAPTURE_ORDERS", nullptr, 0) > 0;
     InputManager::SetCursorCaptured(captureDir.empty()); // 캡처 모드에선 마우스가 카메라를 돌리지 않게
 }
 
@@ -215,6 +239,7 @@ void PlayScene::Exit() {
     introShownLine = nullptr;
     startBannerTime = -1.0f;
     ui.Release();
+    orderBurgerView.Release();
     sodaDispenser.reset();
     drinkShelf.reset();
     prepTable.reset();
@@ -954,9 +979,10 @@ void PlayScene::Render() {
         glDisable(GL_BLEND);
     }
 
-    // 주문을 마친 손님 머리 위의 버거 그림 (빌보드, 조명 없음)
+    // 주문을 마친 손님 머리 위의 주문 표시 (빌보드 카드 + 재료 모델로 쌓은 버거)
     useShader("map");
-    customerManager.RenderOrderMarkers(shaders, view);
+    customerManager.RenderOrderMarkers(shaders, view, orderBurgerView);
+    DrawGrillTimers(shaders, view);
 
     const Door* focusedDoor = dynamic_cast<Door*>(focusedObject);
     const auto* focusedBox = dynamic_cast<IngredientBox*>(focusedObject);
@@ -1119,6 +1145,30 @@ void PlayScene::UpdateCapture(float deltaTime) {
         }
         return;
     }
+    if (ordersCapture) {
+        // 홀 가운데에서 손님이 주문하고 자리에 앉기를 기다리며 몇 장 찍는다 (주문표·머리 위 주문 버거 확인용)
+        struct OrderShot { float time; float yawOffset; const char* name; };
+        static const OrderShot kShots[] = {
+            { 25.0f, 180.0f, "orders_a" }, { 40.0f, 180.0f, "orders_b" },
+            { 55.0f, 0.0f, "orders_c" }, { 70.0f, 180.0f, "orders_d" },
+        };
+        if (captureShot >= std::size(kShots)) {
+            if (sceneManager) sceneManager->RequestQuit();
+            return;
+        }
+        if (captureShot == 0 && captureTimer == 0.0f) {
+            player.SetView(Player::View::FirstPerson);
+            dayManager.Open(); // 간판을 뒤집지 않아도 바로 손님을 받는다
+        }
+        captureTimer += deltaTime;
+        const OrderShot& shot = kShots[captureShot];
+        if (captureTimer >= shot.time - 0.5f && !captureSaveThisFrame && captureName != shot.name) {
+            player.Spawn(MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f)), kSpawnYaw + shot.yawOffset);
+            captureName = shot.name;
+        }
+        if (captureTimer >= shot.time) captureSaveThisFrame = true;
+        return;
+    }
     if (captureShot == 0 && captureTimer == 0.0f && player.debugClip.empty())
         player.Spawn(MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f)), kSpawnYaw); // 홀 가운데, 입구 쪽을 본다 (앞뒤가 트여 있다)
     if (captureShot >= std::size(kCaptureShots)) {
@@ -1158,7 +1208,7 @@ void PlayScene::SaveCapture(int width, int height) {
         return;
     }
     ++captureShot;
-    captureTimer = 0.0f;
+    if (!ordersCapture) captureTimer = 0.0f; // 주문 캡처는 영업 시작부터 잰 시각에 찍는다
     player.debugClip.clear(); // 다음 장면에서 클립을 처음부터 다시 튼다
 }
 
@@ -1258,33 +1308,159 @@ void PlayScene::DrawShiftHud(int width, int height) {
     ui.End();
 }
 
+void PlayScene::DrawGrillTimers(ShaderManager& shaders, const glm::mat4& view) {
+    // 불판 위 패티마다 굽기 진행을 바로 보여 준다.
+    // 생(익는 중): 주황 바가 왼쪽부터 차오른다 → 익음: 초록으로 꽉 찬 바가 탈 때까지 줄어들며 빨강이 된다 → 탐: 검은 바
+    Mesh* quad = ResourceManager::Get().GetQuad();
+    if (!quad) return;
+    const glm::vec3 cameraPosition = glm::vec3(glm::inverse(view)[3]);
+    const glm::vec3 cameraRight(view[0][0], view[1][0], view[2][0]);
+    bool started = false;
+    for (const auto& object : interactions.Objects()) {
+        const auto* patty = dynamic_cast<const IngredientPickup*>(object.get());
+        if (!patty || !patty->IsOnGrill() || patty->GetType() != IngredientType::Patty) continue;
+        if (!started) {
+            shaders.SetBool("uUnlit", true);
+            shaders.SetBool("uUseTexture", false);
+            shaders.SetFloat("uOpacity", 1.0f);
+            shaders.SetFloat("uFillTop", 1.0f);
+            started = true;
+        }
+        const Ingredient& ingredient = patty->GetIngredient();
+        const float cookTime = ingredient.GetCookTime();
+        const CookState state = ingredient.GetCookState().value_or(CookState::Raw);
+        float fill = 1.0f;
+        glm::vec3 color = kGrillBurntColor;
+        if (state == CookState::Raw) {
+            fill = glm::clamp(cookTime / Ingredient::kCookedSeconds, 0.0f, 1.0f);
+            color = kGrillRawColor;
+        } else if (state == CookState::Cooked) {
+            const float left = glm::clamp((Ingredient::kBurntSeconds - cookTime) /
+                                          (Ingredient::kBurntSeconds - Ingredient::kCookedSeconds), 0.0f, 1.0f);
+            fill = left;
+            color = glm::mix(kGrillBurnColor, kGrillCookedColor, left);
+        }
+
+        // 집기용 범위(GetWorldCollider)는 위아래로 넉넉히 키워 두었으니 실제 모델 범위로 윗면을 잡는다
+        const Collider bounds = Collider::FromLocalBounds(patty->GetModel().GetBoundsMin(),
+                                                          patty->GetModel().GetBoundsMax(), patty->GetMatrix());
+        const glm::vec3 center((bounds.min.x + bounds.max.x) * 0.5f, bounds.max.y + kGrillBarGap,
+                               (bounds.min.z + bounds.max.z) * 0.5f);
+        const glm::vec3 offset = cameraPosition - center;
+        if (glm::length(offset) < 1e-4f) continue;
+        const glm::vec3 forward = glm::normalize(offset);
+        glm::vec3 right = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), forward);
+        right = glm::length(right) > 1e-4f ? glm::normalize(right) : cameraRight;
+        const glm::vec3 up = glm::cross(forward, right);
+        // 가로 left~left+width 구간에 layer번째 장을 그린다 (layer만큼 카메라 쪽으로 띄워 깊이 깜빡임을 막는다)
+        const auto drawBar = [&](float left, float width, float height, int layer, const glm::vec3& barColor) {
+            glm::mat4 model(1.0f);
+            model[0] = glm::vec4(right * width, 0.0f);
+            model[1] = glm::vec4(up * height, 0.0f);
+            model[2] = glm::vec4(forward, 0.0f);
+            model[3] = glm::vec4(center + right * (left + width * 0.5f) + forward * (0.001f * static_cast<float>(layer)), 1.0f);
+            shaders.SetMat4("uModel", model);
+            shaders.SetVec3("uColor", barColor);
+            quad->Draw();
+        };
+        const float inner = kGrillBarWidth - kGrillBarBorder * 2.0f;
+        const float innerHeight = kGrillBarHeight - kGrillBarBorder * 2.0f;
+        drawBar(-kGrillBarWidth * 0.5f, kGrillBarWidth, kGrillBarHeight, 0, kGrillBarBorderColor);
+        drawBar(-inner * 0.5f, inner, innerHeight, 1, kGrillBarTrackColor);
+        if (fill > 0.0f) drawBar(-inner * 0.5f, inner * fill, innerHeight, 2, color);
+    }
+    if (started) shaders.SetBool("uUnlit", false);
+}
+
 void PlayScene::DrawOrderTickets(int width, int height) {
-    // 창구에 들어간 주문마다 주문 카드 한 장을 화면 위에 띄운다. 음식을 받으면(served) 바로 사라진다
+    // 창구에 들어간 주문마다 영수증 한 장을 화면 위에 띄운다. 음식을 받으면(served) 바로 사라진다.
+    // 종이·남은 시간 바는 UI로 그리고, 주문 버거는 실제 재료 모델을 영수증 안 작은 뷰포트에 3D로 그린다
     const float scale = static_cast<float>(height) / kUIReferenceHeight;
     const float now = orderManager.GetTime();
-    ui.Begin(width, height);
-    int index = 0;
+    struct Ticket { const Order* order; glm::vec4 rect; };
+    std::vector<Ticket> tickets;
     for (const auto& order : orderManager.orders) {
         if (order->state != OrderState::Submitted || order->served) continue;
         const float t = glm::clamp((now - order->submittedTime) / kTicketDropSeconds, 0.0f, 1.0f);
         const float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
         glm::vec4 rect = kTicketRect * scale;
-        rect.x += (kTicketRect.z + kTicketSpacing) * scale * static_cast<float>(index);
+        rect.x += (kTicketRect.z + kTicketSpacing) * scale * static_cast<float>(tickets.size());
         rect.y = -rect.w + (rect.y + rect.w) * ease; // 화면 위에서 내려온다
-        // 그림자 → 하얀 카드 → 남은 시간만큼 높이가 줄어드는 색 카드 → 버거 (머리 위 표시와 같은 구성)
-        ui.DrawImage(kTicketCardPath, rect + glm::vec4(4.0f, 4.0f, 0.0f, 0.0f) * scale, kTicketShadowColor);
-        ui.DrawImage(kTicketCardPath, rect);
-        const glm::vec2 center(rect.x + rect.z * 0.5f, rect.y + rect.w * 0.5f);
-        ui.DrawImageBottom(kTicketCardPath, rect, orderManager.GetTimeLeftRatio(*order),
-                           glm::vec4(OrderManager::TimerColor(orderManager.GetTimeLeft(*order)), 1.0f));
-        if (Texture* burger = ResourceManager::Get().GetTexture(kTicketBurgerPath); burger && burger->IsLoaded()) {
-            const float w = rect.z * kTicketBurgerScale;
-            const float h = w * static_cast<float>(burger->GetHeight()) / static_cast<float>(burger->GetWidth());
-            ui.DrawImage(kTicketBurgerPath, glm::vec4(center.x - w * 0.5f, center.y - h * 0.5f, w, h));
-        }
-        ++index;
+        tickets.push_back({ order.get(), rect });
+    }
+    if (tickets.empty()) return;
+
+    const auto inside = [&](const glm::vec4& rect, const glm::vec4& local) {
+        return glm::vec4(rect.x + local.x * scale, rect.y + local.y * scale, local.z * scale, local.w * scale);
+    };
+    ui.Begin(width, height);
+    for (const Ticket& ticket : tickets) {
+        const glm::vec4& rect = ticket.rect;
+        ui.DrawImage(kTicketPaperPath, rect + glm::vec4(4.0f, 4.0f, 0.0f, 0.0f) * scale, kTicketShadowColor);
+        ui.DrawImage(kTicketPaperPath, rect, kTicketPaperColor);
+        // 남은 시간 바: 머리 위 표시와 같은 색(초록 → 노랑 → 빨강)으로 왼쪽부터 줄어든다
+        const glm::vec4 track = inside(rect, kTicketTimeBar);
+        ui.DrawRect(track, kTicketTrackColor);
+        const float ratio = orderManager.GetTimeLeftRatio(*ticket.order);
+        ui.DrawRect(glm::vec4(track.x, track.y, track.z * ratio, track.w),
+                    glm::vec4(OrderManager::TimerColor(orderManager.GetTimeLeft(*ticket.order)), 1.0f));
+        // 영수증 점선
+        for (float x = 8.0f; x + 4.0f <= kTicketRect.z - 8.0f; x += 7.0f)
+            ui.DrawRect(inside(rect, glm::vec4(x, kTicketDividerY, 4.0f, 1.5f)), kTicketInkColor);
     }
     ui.End();
+
+    // 버거: 영수증마다 버거 칸만 뷰포트로 잡고 깊이를 비운 뒤, 직교 카메라로 내려다본 재료 더미를 그린다
+    ShaderManager& shaders = ResourceManager::Get().Shaders();
+    shaders.Use("map");
+    shaders.SetVec3("uLightDirection", glm::normalize(glm::vec3(-0.4f, -1.0f, -0.7f)));
+    shaders.SetBool("uReferenceLighting", true);
+    shaders.SetFloat("uOutdoorNightBlend", 0.0f);
+    shaders.SetBool("uUnlit", false);
+    shaders.SetFloat("uFillTop", 1.0f);
+    shaders.SetBool("uUsePrettyBurgerTint", false);
+    shaders.SetInt("uTexture", 0);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_SCISSOR_TEST);
+    const float pitch = glm::radians(kTicketBurgerPitch);
+    const glm::vec3 viewDirection(0.0f, std::sin(pitch), std::cos(pitch)); // 버거 → 카메라
+    for (const Ticket& ticket : tickets) {
+        const glm::vec4 area = inside(ticket.rect, kTicketBurgerArea);
+        const int x = static_cast<int>(std::round(area.x));
+        const int w = static_cast<int>(std::round(area.z));
+        const int h = static_cast<int>(std::round(area.w));
+        const int y = height - static_cast<int>(std::round(area.y)) - h; // GL은 아래가 0
+        if (w <= 0 || h <= 0 || y + h <= 0) continue;
+        glViewport(x, y, w, h);
+        glScissor(x, std::max(0, y), w, h - std::max(0, -y));
+        glClear(GL_DEPTH_BUFFER_BIT);
+
+        const auto& ingredients = ticket.order->recipe.ingredients;
+        OrderBurgerView::Stack stack = orderBurgerView.Build(ingredients);
+        if (stack.layers.empty()) continue;
+        // 버거가 칸 너비를 채운 채로 남는 세로 공간만큼 층 사이를 벌린다 (재료가 많아도 하나씩 보이게)
+        const float aspect = static_cast<float>(w) / static_cast<float>(h);
+        if (stack.layers.size() > 1) {
+            const float fullHeight = 2.0f * stack.radius * 1.12f / aspect / 1.08f;
+            const float extra = fullHeight - OrderBurgerView::ProjectedHeight(stack, kTicketBurgerPitch);
+            const float spread = glm::clamp(extra / (static_cast<float>(stack.layers.size() - 1) * std::cos(pitch)),
+                                            0.0f, kTicketBurgerMaxSpread);
+            stack = orderBurgerView.Build(ingredients, spread);
+        }
+        // 버거 전체가 칸에 들어가도록 직교 투영 크기를 정한다 (칸 비율에 맞춰 남는 쪽을 넓힌다)
+        float halfHeight = OrderBurgerView::ProjectedHeight(stack, kTicketBurgerPitch) * 0.5f * 1.08f;
+        float halfWidth = stack.radius * 1.12f;
+        if (halfWidth / halfHeight > aspect) halfHeight = halfWidth / aspect;
+        else halfWidth = halfHeight * aspect;
+        const glm::vec3 target(0.0f, stack.height * 0.5f, 0.0f);
+        const glm::vec3 eye = target + viewDirection * 2.0f;
+        shaders.SetMat4("uProjection", glm::ortho(-halfWidth, halfWidth, -halfHeight, halfHeight, 0.1f, 4.0f));
+        shaders.SetMat4("uView", glm::lookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f)));
+        const glm::mat4 base = glm::rotate(glm::mat4(1.0f), glm::radians(kTicketBurgerYaw), glm::vec3(0.0f, 1.0f, 0.0f));
+        orderBurgerView.Draw(shaders, stack, base, eye);
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, width, height);
 }
 
 // ---------------------------------------------------------------------------

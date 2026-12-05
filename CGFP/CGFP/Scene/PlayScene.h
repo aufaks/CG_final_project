@@ -13,6 +13,7 @@
 #include "Order/CustomerManager.h"
 #include "Order/DayManager.h"
 #include "Order/OrderManager.h"
+#include "Order/OrderBurgerView.h"
 #include "Render/Model.h"
 #include "Render/UI.h"
 #include "Scene/Scene.h"
@@ -64,6 +65,8 @@ private:
     void DispenseBundle(IngredientType type); // 창고 상자에서 재료 10개 묶음을 꺼내 손에 든다
     glm::vec3 MapToWorld(const glm::vec3& objPosition) const; // 맵 OBJ 좌표 → 월드 좌표
     void DrawOrderTickets(int width, int height);
+    // 불판 위에서 구워지는 패티마다 머리 위에 굽기 타이머 바를 띄운다 ("map" 셰이더가 Use된 상태에서 부른다)
+    void DrawGrillTimers(ShaderManager& shaders, const glm::mat4& view);
     void DrawShiftHud(int width, int height);
     PlayScene(int slot, const SaveData& saved);
     void SaveDayStart();
@@ -97,6 +100,7 @@ private:
     // 정해 둔 시각마다 <폴더>/cutscene_NN.ppm으로 저장하고 종료한다
     bool cutsceneCapture = false;
     bool kitchenCapture = false; // CGFP_CAPTURE_KITCHEN: 주방 배치를 1인칭으로 몇 장 찍는다
+    bool ordersCapture = false;  // CGFP_CAPTURE_ORDERS: 손님 주문이 쌓일 때까지 기다리며 홀을 몇 장 찍는다
     size_t cutsceneCaptureIndex = 0;
     float cutsceneCaptureClock = 0.0f;
     float cutsceneHoldClock = 0.0f; // 대사 끝에서 기다린 시간 (캡처 모드에서 자동으로 넘길 때)
@@ -134,6 +138,7 @@ private:
     double lastClockUpdate = 0.0;
     CustomerManager customerManager;
     UI ui;
+    OrderBurgerView orderBurgerView; // 주문 버거를 재료 모델로 그린다 (주문표·손님 머리 위)
     PauseMenu pauseMenu;
     InteractionSystem interactions;
     PickupObject* spatulaPickup = nullptr; // interactables가 소유하는 동안에만 유효

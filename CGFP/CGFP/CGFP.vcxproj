@@ -241,6 +241,7 @@
     <ClInclude Include="Order\CustomerManager.h" />
     <ClInclude Include="Order\DayManager.h" />
     <ClInclude Include="Order\Order.h" />
+    <ClInclude Include="Order\OrderBurgerView.h" />
     <ClInclude Include="Order\OrderManager.h" />
     <ClInclude Include="Order\Recipe.h" />
     <ClInclude Include="Event\Cutscene.h" />

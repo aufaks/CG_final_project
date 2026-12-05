@@ -287,6 +287,9 @@
     <ClInclude Include="Order\Order.h">
       <Filter>주문·진행</Filter>
     </ClInclude>
+    <ClInclude Include="Order\OrderBurgerView.h">
+      <Filter>주문·진행</Filter>
+    </ClInclude>
     <ClInclude Include="Order\OrderManager.h">
       <Filter>주문·진행</Filter>
     </ClInclude>

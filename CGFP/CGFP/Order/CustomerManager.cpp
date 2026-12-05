@@ -2,6 +2,7 @@
 
 #include "Character/Squidward.h"
 #include "Core/SoundManager.h"
+#include "Order/OrderBurgerView.h"
 #include "Order/OrderManager.h"
 #include "Render/ResourceManager.h"
 
@@ -21,10 +22,10 @@ std::vector<CustomerModelDesc> MakeModelDescs() {
     };
 }
 
-// 주문 완료 표시: 하얀 둥근 카드 + 남은 시간 카드(같은 그림에 색을 곱함) + 투명 배경 버거를 겹쳐 그린다
+// 주문 완료 표시: 하얀 둥근 카드 + 남은 시간 카드(같은 그림에 색을 곱함) + 재료 모델로 쌓은 주문 버거
 const char* kOrderCardTexture = "ui/order_card.png";
-const char* kOrderBurgerTexture = "ui/krabby_patty.png";
-constexpr float kOrderBurgerScale = 0.8f;   // 카드 대비 버거 가로 크기
+constexpr float kOrderBurgerFit = 0.78f;    // 카드 한 변 대비 버거가 차지하는 크기
+constexpr float kOrderBurgerTilt = 20.0f;   // 버거 윗면이 보이게 카메라 쪽으로 숙이는 각도(도)
 constexpr float kOrderLayerGap = 0.002f;    // 겹친 장끼리 카메라 쪽으로 띄우는 거리(월드). 깊이 깜빡임 방지
 
 float YawOf(const glm::vec3& direction) {
@@ -246,18 +247,12 @@ void CustomerManager::Render(ShaderManager& shaders) const {
     for (const auto& customer : customers) customer->Render(shaders);
 }
 
-void CustomerManager::RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view) const {
+void CustomerManager::RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view, OrderBurgerView& burgerView) const {
     ResourceManager& resources = ResourceManager::Get();
     Mesh* quad = resources.GetQuad();
     Texture* card = resources.GetTexture(kOrderCardTexture);
-    Texture* burger = resources.GetTexture(kOrderBurgerTexture);
     if (!quad || !card || !card->IsLoaded() || !orderManager) return;
-    const float burgerAspect = burger && burger->IsLoaded()
-        ? static_cast<float>(burger->GetHeight()) / static_cast<float>(burger->GetWidth()) : 1.0f;
 
-    shaders.SetBool("uUnlit", true);
-    shaders.SetBool("uUseTexture", true);
-    shaders.SetFloat("uOpacity", 1.0f);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
@@ -287,35 +282,49 @@ void CustomerManager::RenderOrderMarkers(ShaderManager& shaders, const glm::mat4
             quad->Draw();
         };
 
+        shaders.SetBool("uUnlit", true);
+        shaders.SetBool("uUseTexture", true);
+        shaders.SetFloat("uOpacity", 1.0f);
         // 1) 하얀 둥근 카드 (깊이를 쓴다: 뒤의 다른 물체를 가린다)
         card->Bind(0);
         shaders.SetVec3("uColor", glm::vec3(1.0f));
         shaders.SetFloat("uFillTop", 1.0f);
         draw(orderMarkerSize, orderMarkerSize, 0);
-        // 2·3장은 같은 평면 위에 겹치므로 깊이를 쓰지 않고 그리는 순서대로 덮는다
-        glDepthMask(GL_FALSE);
-        glDepthFunc(GL_LEQUAL);
-        // 2) 남은 시간 카드: 같은 하얀 카드 그림에 색을 곱해서 초록~빨강.
-        //    남은 비율만큼 아래에서부터만 그려서 물이 빠지듯 높이가 줄어든다 (가운데로 줄이면 버거 뒤에 숨는다)
+        // 2) 남은 시간 카드: 같은 평면 위에 겹치므로 깊이를 쓰지 않고 덮는다. 같은 하얀 카드 그림에 색을 곱해서 초록~빨강.
+        //    남은 비율만큼 아래에서부터만 그려서 물이 빠지듯 높이가 줄어든다
         const Order& order = *customer->order;
         const float ratio = orderManager->GetTimeLeftRatio(order);
         if (ratio > 0.0f) {
+            glDepthMask(GL_FALSE);
+            glDepthFunc(GL_LEQUAL);
             shaders.SetVec3("uColor", OrderManager::TimerColor(orderManager->GetTimeLeft(order)));
             shaders.SetFloat("uFillTop", ratio);
             draw(orderMarkerSize, orderMarkerSize, 1);
             shaders.SetFloat("uFillTop", 1.0f);
+            glDepthFunc(GL_LESS);
+            glDepthMask(GL_TRUE);
         }
-        // 3) 투명 배경 버거
-        if (burger && burger->IsLoaded()) {
-            burger->Bind(0);
-            shaders.SetVec3("uColor", glm::vec3(1.0f));
-            const float width = orderMarkerSize * kOrderBurgerScale;
-            draw(width, width * burgerAspect, 2);
-        }
-        glDepthFunc(GL_LESS);
-        glDepthMask(GL_TRUE);
+        shaders.SetBool("uUnlit", false);
+
+        // 3) 주문 버거: 실제 재료 모델을 쌓아 카드 앞에 세운다. 카드 평면과 같은 방향으로 돌리고
+        //    윗면이 보이게 카메라 쪽으로 조금 숙인다. 버거가 카드에 파묻히지 않게 반지름만큼 앞으로 뺀다
+        const OrderBurgerView::Stack stack = burgerView.Build(order.recipe.ingredients);
+        if (stack.layers.empty()) continue;
+        const float extent = std::max(2.0f * stack.radius, OrderBurgerView::ProjectedHeight(stack, kOrderBurgerTilt));
+        const float burgerScale = orderMarkerSize * kOrderBurgerFit / extent;
+        glm::mat4 base(1.0f);
+        base[0] = glm::vec4(right, 0.0f);
+        base[1] = glm::vec4(up, 0.0f);
+        base[2] = glm::vec4(forward, 0.0f);
+        const float behind = stack.radius + stack.height * 0.5f * std::sin(glm::radians(kOrderBurgerTilt)); // 숙인 뒤 뒤로 가장 튀어나온 거리
+        base[3] = glm::vec4(center + forward * ((behind + 0.01f) * burgerScale), 1.0f);
+        base = base * glm::rotate(glm::mat4(1.0f), glm::radians(kOrderBurgerTilt), glm::vec3(1.0f, 0.0f, 0.0f)) *
+               glm::scale(glm::mat4(1.0f), glm::vec3(burgerScale)) *
+               glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -stack.height * 0.5f, 0.0f));
+        burgerView.Draw(shaders, stack, base, cameraPosition);
     }
 
     glDisable(GL_BLEND);
     shaders.SetBool("uUnlit", false); // 같은 셰이더로 그리는 다른 물체는 조명을 받는다
+    shaders.SetFloat("uOpacity", 1.0f);
 }

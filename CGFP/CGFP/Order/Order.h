@@ -1,7 +1,7 @@
 #pragma once
+#include "Order/Recipe.h"
 
 class Customer;
-struct Recipe;
 
 // 주문 진행 단계: 징징이가 받는 중 → 다 받음(영수증 들고 감) → 주방 창구에 넣음(플레이어 화면에 주문표 표시)
 enum class OrderState {
@@ -15,7 +15,7 @@ struct Order {
     int id = 0;
     OrderState state = OrderState::Taking;
     Customer* customer = nullptr;
-    const Recipe* recipe = nullptr; // 주문표 시스템이 정해지면 채운다
+    Recipe recipe; // 손님이 고른 버거: 아래 빵부터 위 빵까지 쌓는 순서 (OrderManager::CreateOrder가 채운다)
     int seatNumber = -1;
     float submittedTime = 0.0f; // 주문표가 뜬 시각 (UI 등장 애니메이션용)
     // 음식을 받았다 (손님이 먹기 시작). 화면 위 주문표를 바로 숨긴다.
