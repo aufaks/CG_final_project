@@ -10,6 +10,7 @@ public:
     bool CanFocus(const Player& player) const override {
         return dynamic_cast<const PickupObject*>(player.heldObject) != nullptr;
     }
+    bool CanReceiveItem(const PickupObject&) const override { return true; }
     bool ReceiveItem(Player& player, PickupObject& item) override {
         item.Discard();
         player.heldObject = nullptr;

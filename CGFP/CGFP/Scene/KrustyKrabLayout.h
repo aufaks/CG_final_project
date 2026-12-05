@@ -8,10 +8,18 @@ namespace KrustyKrabLayout {
 inline constexpr const char* kMapPath = "obj/imported/krusty-krab-interior/Krusty_Krab_Interior.obj";
 inline constexpr float kMapDisplayScale = 600.0f;
 inline constexpr float kFloorY = -125.5f;
+// 바닥 메시의 윗면은 구역별로 -125.459~-125.451이다. 얇은 물건이 묻히지 않게 약간 띄운다.
+inline constexpr float kDropFloorY = -125.44f;
+// 실내 조명 범위. 홀·주방·사장실은 본관 범위를, 뒤쪽 창고는 별도 범위를 사용한다.
+inline const glm::vec3 kMainInteriorMin(-2622.4f, -126.0f, 2553.5f);
+inline const glm::vec3 kMainInteriorMax(-2531.0f, -109.9f, 2630.1f);
+inline const glm::vec3 kStorageInteriorMin(-2607.6f, -126.0f, 2629.7f);
+inline const glm::vec3 kStorageInteriorMax(-2547.2f, -109.9f, 2689.0f);
 inline const glm::vec3 kSpawnFeetInObj(-2576.7f, kFloorY, 2609.0f);
 inline constexpr float kSpawnYaw = -90.0f;
 inline const glm::vec3 kSquidwardFeetInObj(-2576.7f, -125.0f, 2595.4f);
 inline constexpr float kSquidwardYaw = 180.0f;
+inline const glm::vec3 kShopSignPosition(-2564.9f, -118.3f, 2554.65f);
 inline const glm::vec3 kEntranceInObj(-2576.7f, kFloorY, 2557.5f);
 inline const glm::vec3 kCounterFrontInObj(-2576.7f, kFloorY, 2589.6f);
 inline constexpr float kSeatTopY = -122.45f;
@@ -23,34 +31,58 @@ struct DoorLayout { glm::vec3 min, max, first, second; };
 inline const DoorLayout kHallDoor = { {-2593.2f,-125.6f,2600.2f}, {-2586.9f,-113.8f,2601.7f}, {-2590.0f,kFloorY,2597.8f}, {-2590.0f,kFloorY,2603.8f} };
 inline const DoorLayout kStorageDoor = { {-2585.2f,-125.6f,2628.6f}, {-2576.3f,-114.4f,2631.1f}, {-2580.8f,kFloorY,2626.6f}, {-2580.8f,kFloorY,2633.2f} };
 inline const DoorLayout kOfficeDoor = { {-2558.1f,-125.6f,2604.0f}, {-2557.0f,-113.8f,2610.1f}, {-2560.6f,kFloorY,2607.0f}, {-2554.2f,kFloorY,2607.0f} };
+struct FryerWellLayout {
+    glm::vec3 min, max;
+    glm::vec3 basket, oil, valve;
+    const char* basketPath;
+    const char* valvePath;
+};
+inline constexpr float kFryerPartAssetScale = 0.17f;
+inline const FryerWellLayout kFryerWells[] = {
+    {{-2572.09f, -122.52f, 2602.27f}, {-2570.81f, -121.68f, 2604.43f},
+        {-2571.455f, -122.21f, 2603.39f}, {-2571.455f, -122.145f, 2603.39f},
+        {-2571.735f, -122.8815f, 2605.0f},
+        "obj/props/coral-fryer/basket-left.obj", "obj/props/coral-fryer/valve-left.obj"},
+    {{-2570.29f, -122.52f, 2602.27f}, {-2569.01f, -121.68f, 2604.43f},
+        {-2569.635f, -122.21f, 2603.39f}, {-2569.635f, -122.145f, 2603.39f},
+        {-2569.37f, -122.8815f, 2605.0f},
+        "obj/props/coral-fryer/basket.obj", "obj/props/coral-fryer/valve.obj"}
+};
 inline const glm::vec3 kGrillMin(-2579.93f,-125.23f,2601.89f), kGrillMax(-2573.53f,-121.89f,2605.39f);
 inline constexpr float kGrillX[] = { -2578.7f, -2576.7f, -2574.7f };
 inline constexpr float kGrillZ[] = { 2602.7f, 2604.1f };
 inline constexpr float kGrillY = -121.87f;
 inline const glm::vec3 kWorktopMin(-2584.77f,-125.47f,2601.39f), kWorktopMax(-2580.88f,-122.70f,2604.12f);
 inline const glm::vec3 kWorktopCenter(-2582.825f,-122.712f,2602.755f);
+inline const glm::vec3 kPrettyBurgerMakerPosition(-2565.85f, kFloorY, 2603.40f);
+inline const glm::vec3 kDrinkShelfPosition(-2595.55f, kFloorY, 2612.7f);
+inline const glm::vec3 kSodaDispenserPosition(-2595.55f, kFloorY, 2618.4f);
 inline const glm::vec3 kTrashBinPosition(-2595.25f, kFloorY, 2603.2f);
 inline const glm::vec3 kTrayStackPosition(-2591.13f,-121.72f,2627.5f);
 inline const glm::vec3 kPlateStackPosition(-2593.87f,-121.72f,2627.5f);
 inline const glm::vec3 kCupStackPosition(-2588.4f,-121.72f,2627.5f);
+inline const glm::vec3 kCoralBoxPosition(-2572.3f, kFloorY, 2633.4f);
 inline constexpr float kBoxLeftX = -2597.0f, kBoxRightX = -2558.0f, kBoxFirstZ = 2641.0f, kBoxSpacingZ = 9.0f;
 inline constexpr IngredientType kBoxTypes[] = { IngredientType::Bottom_Bun, IngredientType::Patty,
     IngredientType::Lettuce, IngredientType::Cheese, IngredientType::Pickle,
     IngredientType::Tomato, IngredientType::Onion, IngredientType::Top_Bun };
 
 // 벽과 고정 가구의 바닥 평면 범위. 문은 E 상호작용으로 반대편에 이동한다.
-struct CollisionRect { float minX, minZ, maxX, maxZ; };
+struct CollisionRect {
+    float minX, minZ, maxX, maxZ;
+    bool isWall = false;
+};
 inline constexpr CollisionRect kCollisionRects[] = {
     // 홀 바깥 벽과 주방 앞 벽
-    {-2620.0f,2553.7f,-2533.4f,2554.2f},
-    {-2620.0f,2554.0f,-2619.5f,2601.2f}, {-2534.0f,2554.0f,-2533.4f,2601.2f},
-    {-2620.0f,2600.7f,-2533.4f,2601.2f},
+    {-2620.0f,2553.7f,-2533.4f,2554.2f,true},
+    {-2620.0f,2554.0f,-2619.5f,2601.2f,true}, {-2534.0f,2554.0f,-2533.4f,2601.2f,true},
+    {-2620.0f,2600.7f,-2533.4f,2601.2f,true},
     // 주방 양옆 벽과 창고 사이 벽
-    {-2597.5f,2601.1f,-2597.0f,2630.0f}, {-2557.8f,2601.1f,-2557.2f,2630.0f},
-    {-2607.5f,2629.7f,-2547.2f,2630.1f},
+    {-2597.5f,2601.1f,-2597.0f,2630.0f,true}, {-2557.8f,2601.1f,-2557.2f,2630.0f,true},
+    {-2607.5f,2629.7f,-2547.2f,2630.1f,true},
     // 창고 벽
-    {-2607.6f,2630.0f,-2607.1f,2689.0f}, {-2547.7f,2630.0f,-2547.2f,2689.0f},
-    {-2607.5f,2688.5f,-2547.2f,2689.0f},
+    {-2607.6f,2630.0f,-2607.1f,2689.0f,true}, {-2547.7f,2630.0f,-2547.2f,2689.0f,true},
+    {-2607.5f,2688.5f,-2547.2f,2689.0f,true},
     // 계산대, 조리대, 그릴, 튀김기, 소스 선반과 주방 수납장
     {-2581.0f,2589.9f,-2572.5f,2600.7f},
     {-2584.77f,2601.39f,-2580.88f,2604.12f}, {-2579.93f,2601.89f,-2573.53f,2605.39f},

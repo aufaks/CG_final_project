@@ -2,6 +2,7 @@
 #include "Core/GL.h"
 
 #include <string>
+#include <string_view>
 
 class Texture;
 
@@ -28,6 +29,7 @@ public:
                          const glm::vec4& color = glm::vec4(1.0f));
     // 그림의 아래쪽 bottomRatio(0~1)만큼만 rect의 아래쪽에 그린다 (물이 빠지듯 줄어드는 게이지)
     void DrawImageBottom(const std::string& path, const glm::vec4& rect, float bottomRatio, const glm::vec4& color);
+    void DrawHudText(std::string_view text, float x, float y, float scale, const glm::vec4& color);
     void DrawRect(const glm::vec4& rect, const glm::vec4& color);
     // 코드에서 만든 텍스처(글자 등)를 그린다. leftRatio(0~1)만큼 왼쪽부터만 보인다 (글자가 한 자씩 나오는 효과)
     // rect는 텍스처 전체가 놓일 자리. 그중 가로 u0~u1 부분만 그 자리에 그린다 (대사 한 글자씩)

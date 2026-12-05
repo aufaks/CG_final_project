@@ -11,13 +11,13 @@ public:
     explicit Ingredient(IngredientType type = IngredientType::Bottom_Bun) : type(type) {}
     IngredientType GetType() const { return type; }
     std::optional<CookState> GetCookState() const {
-        return type == IngredientType::Patty ? std::optional<CookState>(cookState) : std::nullopt;
+        return IsCookable() ? std::optional<CookState>(cookState) : std::nullopt;
     }
     float GetCookTime() const { return cookTime; }
 
     // 그릴 위에서만 호출한다. 상태가 바뀌면 true를 반환한다.
     bool AdvanceCooking(float deltaTime) {
-        if (type != IngredientType::Patty || deltaTime <= 0.0f) return false;
+        if (!IsCookable() || deltaTime <= 0.0f) return false;
         cookTime += deltaTime;
         const CookState next = cookTime >= kBurntSeconds ? CookState::Burnt :
             (cookTime >= kCookedSeconds ? CookState::Cooked : CookState::Raw);
@@ -27,6 +27,7 @@ public:
     }
 
 private:
+    bool IsCookable() const { return type == IngredientType::Patty || type == IngredientType::Coral; }
     IngredientType type;
     float cookTime = 0.0f;
     CookState cookState = CookState::Raw;

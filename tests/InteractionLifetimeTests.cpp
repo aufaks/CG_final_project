@@ -1,9 +1,13 @@
 #include "Object/InteractionSystem.h"
 #include "Cooking/Grill.h"
 #include "Cooking/CupStack.h"
+#include "Cooking/CoralFryer.h"
+#include "Cooking/SodaNozzle.h"
 #include "Cooking/Plate.h"
+#include "Cooking/PrettyBurgerMaker.h"
 #include "Object/Door.h"
 #include "Object/TrashBin.h"
+#include "Object/ShopSign.h"
 #include "Scene/KrustyKrabLayout.h"
 
 #include <cassert>
@@ -20,14 +24,18 @@ Collider Object::GetWorldCollider() const { return {}; }
 Mesh::~Mesh() = default;
 SkinnedModel::~SkinnedModel() = default;
 bool Model::LoadObj(const std::string&, bool) { return false; }
+void Model::Draw(ShaderManager&, const glm::mat4&, const glm::vec3&, float) const {}
+void ShaderManager::SetBool(const char*, bool) const {}
+void ShaderManager::SetVec3(const char*, const glm::vec3&) const {}
 
 namespace {
 bool leftClick = false;
 bool dropKey = false;
+bool interactKey = false;
 }
 
 bool InputManager::GetMouseButtonDown(int button) { return button == GLFW_MOUSE_BUTTON_LEFT && leftClick; }
-bool InputManager::GetKeyDown(int key) { return key == GLFW_KEY_Q && dropKey; }
+bool InputManager::GetKeyDown(int key) { return (key == GLFW_KEY_Q && dropKey) || (key == GLFW_KEY_E && interactKey); }
 
 class TestTray : public TrayPickup {
 public:
@@ -60,6 +68,318 @@ private:
 };
 
 int main() {
+    // 기름이 찬 동안에만 익고, 뜰채를 들면 조리가 멈춘다. 트레이 위 봉지에 익힘 상태를 보존한다.
+    {
+        Player player;
+        const Collider bounds(glm::vec3(-0.1f), glm::vec3(0.1f));
+        Fryer fryer(bounds, std::make_unique<Model>(), glm::mat4(1.0f));
+        FryerValve valve(std::make_unique<Model>(), glm::mat4(1.0f), fryer);
+        FryerBasket basket(std::make_unique<Model>(), glm::mat4(1.0f), fryer);
+        Fryer otherWell(bounds, std::make_unique<Model>(), glm::mat4(1.0f));
+        FryerValve otherValve(std::make_unique<Model>(), glm::mat4(1.0f), otherWell);
+        FryerBasket otherBasket(std::make_unique<Model>(), glm::mat4(1.0f), otherWell);
+        CoralPickup otherCoral(std::make_unique<Model>());
+        otherCoral.OnInteract(player);
+        assert(otherWell.ReceiveItem(player, otherCoral));
+        otherValve.OnInteract(player);
+        otherWell.Update(10.0f);
+        assert(!fryer.HasOil() && otherWell.HasOil() && otherBasket.GetFryState() == CookState::Cooked);
+        otherValve.OnInteract(player);
+        CoralPickup coral(std::make_unique<Model>());
+        coral.OnInteract(player);
+        assert(fryer.CanReceiveItem(coral));
+        assert(fryer.ReceiveItem(player, coral));
+        assert(coral.IsDestroyed() && !player.heldObject && basket.HasCoral());
+        assert(!fryer.CanReceiveItem(coral));
+        fryer.Update(30.0f);
+        assert(basket.GetFryState() == CookState::Raw);
+        valve.OnInteract(player);
+        assert(fryer.HasOil());
+        fryer.Update(6.0f);
+        valve.OnInteract(player);
+        assert(!fryer.HasOil());
+        fryer.Update(30.0f);
+        assert(basket.GetFryState() == CookState::Raw);
+        valve.OnInteract(player);
+        fryer.Update(4.0f);
+        assert(basket.GetFryState() == CookState::Cooked);
+
+        basket.OnPrimaryInteract(player);
+        assert(player.heldObject == &basket && !fryer.GetBasket() && basket.HasCoral());
+        fryer.Update(30.0f);
+        assert(basket.GetFryState() == CookState::Cooked);
+        FryBag bag(std::make_unique<Model>());
+        assert(!basket.CanUseOn(player, bag));
+        TrayPickup tray(std::make_unique<Model>());
+        player.heldObject = nullptr;
+        bag.OnInteract(player);
+        bag.UseOn(player, &tray);
+        assert(tray.GetFryBag() == &bag && !player.heldObject);
+
+        basket.OnInteract(player);
+        assert(basket.CanUseOn(player, bag) && bag.CanFocus(player));
+        basket.UseOn(player, &bag);
+        assert(!basket.HasCoral() && player.heldObject == &basket && bag.GetFryState() == CookState::Cooked);
+        assert(!basket.CanUseOn(player, bag));
+        assert(fryer.ReceiveItem(player, basket) && !player.heldObject && fryer.GetBasket() == &basket);
+
+        CoralPickup nextCoral(std::make_unique<Model>());
+        nextCoral.OnInteract(player);
+        assert(fryer.ReceiveItem(player, nextCoral));
+        fryer.Update(18.0f);
+        assert(basket.GetFryState() == CookState::Burnt);
+        basket.OnInteract(player);
+        basket.Discard();
+        assert(!basket.HasCoral() && fryer.GetBasket() == &basket);
+    }
+
+    // 이쁜이 버거로 바꿔도 접시와 재료를 유지하고 매번 새 색을 고른다.
+    {
+        Player player;
+        player.camera.position = glm::vec3(-1, 0, 0);
+        player.camera.yaw = 0.0f;
+        InteractionSystem interactions;
+        interactions.Add(std::make_unique<PrettyBurgerMaker>(std::make_unique<Model>(), glm::mat4(1.0f)));
+
+        PlatePickup plate(std::make_unique<Model>());
+        plate.OnInteract(player);
+        interactions.Update(player, true, 1.5f);
+        assert(interactions.GetHint(player) == InteractionSystem::Hint::None);
+        assert(!plate.RecolorBurger());
+
+        const auto model = std::make_shared<Model>();
+        plate.AddIngredient(model, Ingredient(IngredientType::Bottom_Bun));
+        Ingredient patty(IngredientType::Patty);
+        patty.AdvanceCooking(Ingredient::kCookedSeconds);
+        plate.AddIngredient(model, patty);
+        assert(!plate.HasBurger());
+        plate.AddIngredient(model, Ingredient(IngredientType::Top_Bun));
+        assert(plate.HasBurger() && !plate.GetPrettyColor());
+        interactions.Update(player, true, 1.5f);
+        assert(interactions.GetHint(player) == InteractionSystem::Hint::LeftClick);
+
+        leftClick = true;
+        interactions.Update(player, true, 1.5f);
+        const auto firstColor = plate.GetPrettyColor();
+        assert(firstColor && player.heldObject == &plate);
+        interactions.Update(player, true, 1.5f);
+        leftClick = false;
+        assert(plate.GetPrettyColor() && plate.GetPrettyColor() != firstColor);
+        const auto& ingredients = plate.GetBurgerData().GetIngredients();
+        assert(ingredients.size() == 3 && ingredients[1].cookState == CookState::Cooked);
+    }
+
+    // 빈 컵에만 콜라를 담을 수 있고 컵을 버리거나 내려놓기 전까지 손에 남는다.
+    {
+        using Hint = InteractionSystem::Hint;
+        Player player;
+        player.camera.position = glm::vec3(-1, 0, 0);
+        player.camera.yaw = 0.0f;
+        InteractionSystem interactions;
+        interactions.Add(std::make_unique<SodaNozzle>(Collider(glm::vec3(-0.1f), glm::vec3(0.1f)),
+            std::make_shared<Model>()));
+
+        interactions.Update(player, true, 1.5f);
+        assert(interactions.GetHint(player) == Hint::None);
+        CupPickup cup(std::make_unique<Model>());
+        cup.OnInteract(player);
+        interactions.Update(player, true, 1.5f);
+        assert(interactions.GetHint(player) == Hint::LeftClick && !cup.HasCola());
+
+        leftClick = true;
+        interactions.Update(player, true, 1.5f);
+        leftClick = false;
+        assert(cup.HasCola() && player.heldObject == &cup);
+        assert(interactions.GetHint(player) == Hint::None);
+
+        TrayPickup tray(std::make_unique<Model>());
+        auto lid = std::make_unique<CupAccessoryPickup>(CupAccessory::Lid, std::make_unique<Model>());
+        auto straw = std::make_unique<CupAccessoryPickup>(CupAccessory::Straw, std::make_unique<Model>());
+        assert(!cup.CanReceiveItem(*lid));
+        cup.UseOn(player, &tray);
+        assert(cup.HasCola() && tray.GetCup() == &cup && player.heldObject == nullptr);
+        assert(!cup.IsDrinkComplete() && !cup.CanReceiveItem(*straw));
+
+        lid->OnInteract(player);
+        assert(cup.CanFocus(player) && cup.CanReceiveItem(*lid));
+        assert(cup.ReceiveItem(player, *lid) && lid->IsDestroyed() && !player.heldObject);
+        assert(!cup.IsDrinkComplete() && cup.CanReceiveItem(*straw));
+
+        straw->OnInteract(player);
+        assert(cup.CanFocus(player) && cup.ReceiveItem(player, *straw));
+        assert(straw->IsDestroyed() && !player.heldObject && cup.IsDrinkComplete());
+        assert(!cup.CanReceiveItem(*lid) && !cup.CanReceiveItem(*straw));
+
+        cup.OnInteract(player);
+        assert(player.heldObject == &cup && !tray.GetCup() && cup.IsDrinkComplete());
+    }
+
+    // 조준점 안내는 현재 손 상태에서 실행할 수 있는 입력만 알려 준다.
+    {
+        using Hint = InteractionSystem::Hint;
+        Player player;
+        player.camera.position = glm::vec3(-1, 0, 0);
+        player.camera.yaw = 0.0f;
+        InteractionSystem interactions;
+        interactions.Add(std::make_unique<Door>(Collider(glm::vec3(-0.1f), glm::vec3(0.1f)),
+            glm::vec3(-1), glm::vec3(1), nullptr));
+        const auto hint = [&] {
+            interactions.Update(player, true, 1.5f);
+            return interactions.GetHint(player);
+        };
+        assert(hint() == Hint::InteractKey);
+        interactions.Clear(player);
+        assert(hint() == Hint::None);
+
+        interactions.Add(std::make_unique<TrayStack>(std::make_unique<Model>(), glm::mat4(1.0f), [] {}));
+        assert(hint() == Hint::LeftClick);
+        CupPickup cup(std::make_unique<Model>());
+        player.heldObject = &cup;
+        assert(hint() == Hint::None);
+
+        interactions.Clear(player);
+        auto tray = std::make_unique<TrayPickup>(std::make_unique<Model>());
+        auto* trayPtr = tray.get();
+        interactions.Add(std::move(tray));
+        assert(hint() == Hint::LeftClick);
+        assert(trayPtr->SetCup(&cup));
+        assert(hint() == Hint::None);
+
+        player.heldObject = nullptr;
+        interactions.Clear(player);
+        auto patty = std::make_unique<IngredientPickup>(IngredientType::Patty, std::make_unique<Model>());
+        patty->PlaceOnGrill(glm::vec3(0.0f));
+        interactions.Add(std::move(patty));
+        assert(hint() == Hint::None);
+        SpatulaPickup spatula(std::make_unique<Model>(), glm::mat4(1.0f));
+        player.heldObject = &spatula;
+        assert(hint() == Hint::LeftClick);
+        player.heldObject = nullptr;
+        interactions.Clear(player);
+    }
+
+    // 영업 표지판은 안쪽에서 열고, 마감 시각에 자동으로 닫힌다.
+    {
+        DayManager day;
+        Player player;
+        InteractionSystem interactions;
+        auto sign = std::make_unique<ShopSign>(std::make_unique<Model>(), glm::mat4(1.0f), day);
+        auto* signPtr = sign.get();
+        interactions.Add(std::move(sign));
+        const auto pressE = [&] {
+            interactKey = true;
+            interactions.Update(player, true, 1.5f);
+            interactKey = false;
+        };
+
+        player.camera.position = glm::vec3(0, 0, -1);
+        player.camera.yaw = 90.0f;
+        pressE();
+        day.Update(60);
+        assert(!day.IsOpen() && day.GetClockText() == "AM 09:00");
+        assert(signPtr->GetMatrix() == glm::mat4(1.0f));
+
+        player.camera.position.z = 1.0f;
+        player.camera.yaw = -90.0f;
+        pressE();
+        assert(day.IsOpen() && signPtr->GetMatrix()[2].z < -0.99f);
+        day.Update(30);
+        assert(day.GetClockText() == "AM 10:00");
+
+        pressE();
+        assert(day.IsOpen() && signPtr->GetMatrix()[2].z < -0.99f);
+        assert(interactions.Focused() == nullptr);
+        day.Open();
+        day.Update(DayManager::kShiftSeconds - 30.0);
+        assert(!day.IsOpen() && day.IsFinished() && day.GetClockText() == "PM 09:00");
+        assert(signPtr->GetMatrix() == glm::mat4(1.0f));
+
+        pressE();
+        day.Update(60);
+        assert(!day.IsOpen() && day.GetClockText() == "PM 09:00");
+    }
+
+    // 벽 뒤의 오브젝트와 트레이 내용물은 선택할 수 없고 벽 앞의 대상은 집을 수 있다.
+    {
+        Player player;
+        player.camera.position = glm::vec3(0.0f);
+        player.camera.yaw = 0.0f;
+        InteractionSystem interactions;
+
+        const std::vector<Collider> walls{Collider(glm::vec3(0.6f, -0.5f, -0.5f),
+            glm::vec3(0.7f, 0.5f, 0.5f))};
+        const auto position = [](float x, float y = 0.0f) {
+            return glm::translate(glm::mat4(1.0f), glm::vec3(x, y, 0.0f));
+        };
+        auto hidden = std::make_unique<PickupObject>(std::make_unique<Model>(), position(1.0f));
+        auto* hiddenPtr = hidden.get();
+        interactions.Add(std::move(hidden));
+        leftClick = true;
+        interactions.Update(player, true, 1.5f, walls);
+        assert(interactions.Focused() == nullptr && player.heldObject == nullptr);
+
+        auto tray = std::make_unique<TestTray>(std::make_unique<Model>());
+        auto* trayPtr = tray.get();
+        TrayPlacementSurface surface(Collider{}, glm::vec3(0.65f, -0.024f, 0.0f));
+        player.heldObject = trayPtr;
+        trayPtr->UseOn(player, &surface);
+        auto cup = std::make_unique<CupPickup>(std::make_unique<Model>());
+        player.heldObject = cup.get();
+        cup->UseOn(player, trayPtr);
+
+        player.camera.position.z = TrayPickup::kCupOffsetZ;
+        interactions.Add(std::move(tray));
+        interactions.Add(std::move(cup));
+        interactions.Update(player, true, 1.5f, walls);
+        assert(player.heldObject == trayPtr);
+        player.heldObject = nullptr;
+
+        player.camera.position = glm::vec3(0.0f);
+        auto visible = std::make_unique<PickupObject>(std::make_unique<Model>(), position(0.25f));
+        auto* visiblePtr = visible.get();
+        interactions.Add(std::move(visible));
+        interactions.Update(player, true, 1.5f, walls);
+        assert(player.heldObject == visiblePtr);
+        leftClick = false;
+        player.heldObject = nullptr;
+        interactions.Update(player, true, 1.5f);
+        assert(interactions.Focused() != nullptr && interactions.Contains(hiddenPtr));
+    }
+
+    // 실제 홀·창고·사장실 문 피킹 범위는 양쪽 모두 벽보다 먼저 맞는다.
+    {
+        using namespace KrustyKrabLayout;
+        const auto checkDoor = [](const DoorLayout& layout, const CollisionRect& wall, bool alongX) {
+            constexpr float scale = 0.2f;
+            const glm::vec3 center = (layout.min + layout.max) * 0.5f;
+            const auto local = [&](const glm::vec3& point) { return (point - center) * scale; };
+            const std::vector<Collider> walls{Collider(local(glm::vec3(wall.minX, kFloorY, wall.minZ)),
+                local(glm::vec3(wall.maxX, -109.0f, wall.maxZ)))};
+            Player player;
+            InteractionSystem interactions;
+            auto door = std::make_unique<Door>(Collider(local(layout.min), local(layout.max)),
+                local(layout.first), local(layout.second), nullptr);
+            auto* doorPtr = door.get();
+            interactions.Add(std::move(door));
+            const glm::vec3 axis = alongX ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1);
+            for (float side : {-1.0f, 1.0f}) {
+                player.camera.position = axis * side;
+                player.camera.yaw = alongX ? (side < 0 ? 0.0f : 180.0f) : (side < 0 ? 90.0f : -90.0f);
+                const glm::vec3 first = local(layout.first);
+                const glm::vec3 second = local(layout.second);
+                player.transform.position = glm::dot(first, player.camera.position) > 0.0f ? first : second;
+                const glm::vec3 destination = player.transform.position == first ? second : first;
+                interactKey = true;
+                interactions.Update(player, true, 1.5f, walls);
+                interactKey = false;
+                assert(interactions.Focused() == doorPtr && player.transform.position == destination);
+            }
+        };
+        checkDoor(kHallDoor, kCollisionRects[3], false);
+        checkDoor(kStorageDoor, kCollisionRects[6], false);
+        checkDoor(kOfficeDoor, kCollisionRects[5], true);
+    }
+
     // 쓰레기통으로 버리면 소모품은 제거되고 하나뿐인 도구는 제자리로 돌아간다.
     {
         Player player;

@@ -4,7 +4,7 @@
 class Player;
 class PickupObject;
 
-// 상호작용 부모. E·F 상호작용 대상(요리 오브젝트)은 전부 상속한다.
+// 조준해서 상호작용할 수 있는 오브젝트의 공통 인터페이스.
 class InteractableObject : public Object {
 public:
     virtual void OnInteract(Player& player) {}
@@ -12,6 +12,13 @@ public:
     virtual const InteractableObject* GetSupport() const { return nullptr; }
     virtual bool CanPickUp() const { return false; }
     virtual bool CanFocus(const Player&) const { return true; }
+    virtual bool IntersectsPickingRay(const glm::vec3& origin, const glm::vec3& direction,
+                                      float distance, float& hit) const {
+        return GetWorldCollider().IntersectsRay(origin, direction, distance, hit);
+    }
+    virtual bool UsesInteractKey() const { return false; }
+    virtual bool CanPrimaryInteract() const { return CanPickUp(); }
+    virtual bool CanReceiveItem(const PickupObject&) const { return false; }
     virtual bool ReceiveItem(Player&, PickupObject&) { return false; }
     // 삭제 직전 관리자가 호출해 다른 오브젝트를 가리키는 참조를 해제한다.
     virtual void OnObjectRemoving(const InteractableObject*) {}

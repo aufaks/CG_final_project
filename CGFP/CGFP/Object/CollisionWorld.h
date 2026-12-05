@@ -2,12 +2,19 @@
 #include "Object/Collider.h"
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 // 정적 장애물과 발 위치 기준 플레이어 AABB를 이용한 수평 이동 충돌.
 class CollisionWorld {
 public:
-    void Clear() { obstacles.clear(); supports.clear(); dropObstacles.clear(); }
+    void Clear() {
+        obstacles.clear();
+        supports.clear();
+        dropObstacles.clear();
+        dropFloorHeight.reset();
+    }
+    void SetDropFloorHeight(float height) { dropFloorHeight = height; }
     void Add(const Collider& obstacle) { obstacles.push_back(obstacle); }
     void AddSupport(const Collider& surface) { supports.push_back(surface); }
     void AddDropObstacle(const Collider& obstacle) { dropObstacles.push_back(obstacle); }
@@ -15,7 +22,7 @@ public:
 
     // 위에서 내려오는 물건이 이번 프레임에 통과한 지지면 중 가장 높은 곳을 찾는다.
     float LandingHeight(const Collider& before, const Collider& after, float floorY) const {
-        float result = floorY;
+        float result = std::max(floorY, dropFloorHeight.value_or(floorY));
         for (const Collider& surface : supports) {
             if (before.max.x <= surface.min.x || before.min.x >= surface.max.x ||
                 before.max.z <= surface.min.z || before.min.z >= surface.max.z) continue;
@@ -145,4 +152,5 @@ private:
     std::vector<Collider> obstacles;
     std::vector<Collider> supports;
     std::vector<Collider> dropObstacles;
+    std::optional<float> dropFloorHeight;
 };

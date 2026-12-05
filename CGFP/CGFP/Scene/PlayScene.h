@@ -11,6 +11,7 @@
 #include "Event/Cutscene.h"
 #include "Render/Texture.h"
 #include "Order/CustomerManager.h"
+#include "Order/DayManager.h"
 #include "Order/OrderManager.h"
 #include "Render/Model.h"
 #include "Render/UI.h"
@@ -24,11 +25,12 @@
 
 class Ray;
 class PickupObject;
+enum class CupAccessory;
 
 class PlayScene : public Scene {
 public:
-    // saveSlot: 세이브 슬롯 번호(1~3). 0이면 저장하지 않는다 (캡처 모드)
-    explicit PlayScene(int slot = 0) : saveSlot(slot) {}
+    // slot: 세이브 슬롯 번호(1~3). 0이면 저장하지 않는다 (캡처 모드)
+    explicit PlayScene(int slot = 0, int day = DayManager::kFirstDay, Wallet carriedWallet = {});
     void Enter() override;
     void Exit() override;
     void Update(float deltaTime) override;
@@ -45,15 +47,19 @@ private:
     void SetupIngredientBoxes();
     void SetupTrayStack();
     void SetupCupStack();
+    void SetupDrinkShelf();
+    void SetupCoralFryer();
     void SetupPlateStack();
     void SetupCollisions();
     void DispenseTray();
     void DispenseCup();
+    void DispenseCupAccessory(CupAccessory type);
+    void DispenseFryBag();
     void DispensePlate();
     void DispenseIngredient(IngredientType type);
     glm::vec3 MapToWorld(const glm::vec3& objPosition) const; // 맵 OBJ 좌표 → 월드 좌표
     void DrawOrderTickets(int width, int height);
-    void DrawMoney(int width, int height);
+    void DrawShiftHud(int width, int height);
     void DrawCrosshair(int width, int height);
     // 점검용 캡처 모드: 환경 변수 CGFP_CAPTURE=<폴더>로 실행하면 플레이어를 앞·뒤에서 정해 둔 자세로 찍어
     // <폴더>/player_*.ppm으로 저장하고 종료한다 (팔 자세 같은 걸 실제 렌더링으로 확인할 때)
@@ -95,11 +101,16 @@ private:
 
     std::unique_ptr<Model> map;
     std::unique_ptr<Model> hatModel; // 스폰지밥 머리에 쓴 집게리아 모자
+    std::unique_ptr<Model> sodaDispenser;
+    glm::mat4 sodaDispenserMatrix{1.0f};
+    std::unique_ptr<Model> drinkShelf;
+    glm::mat4 drinkShelfMatrix{1.0f};
     std::unique_ptr<Mesh> ingredientBoxMesh;
     glm::mat4 mapMatrix{ 1.0f };
     glm::vec3 mapCenter{ 0.0f };
     float mapScale = 1.0f;
     CollisionWorld collisions;
+    std::vector<Collider> pickingWalls;
     Player player;
     Squidward squidward;
     Krabs krabs;
@@ -108,6 +119,9 @@ private:
     SaveData saveData;
     OrderManager orderManager;
     Wallet wallet;
+    const std::int64_t openingBalance;
+    DayManager dayManager;
+    double lastClockUpdate = 0.0;
     CustomerManager customerManager;
     UI ui;
     PauseMenu pauseMenu;
@@ -116,6 +130,8 @@ private:
     std::optional<IngredientType> pendingIngredient;
     bool pendingTray = false;
     bool pendingCup = false;
+    bool pendingFryBag = false;
+    std::optional<CupAccessory> pendingCupAccessory;
     bool pendingPlate = false;
     bool squidwardLoaded = false;
     bool customersLoaded = false;

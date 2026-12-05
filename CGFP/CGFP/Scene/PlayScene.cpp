@@ -8,15 +8,20 @@
 #include "Cooking/Grill.h"
 #include "Cooking/TrayStack.h"
 #include "Cooking/CupStack.h"
+#include "Cooking/CoralFryer.h"
 #include "Cooking/Plate.h"
+#include "Cooking/PrettyBurgerMaker.h"
+#include "Cooking/SodaNozzle.h"
 #include "Object/Door.h"
 #include "Object/PickupObject.h"
 #include "Object/Ray.h"
 #include "Object/TrashBin.h"
+#include "Object/ShopSign.h"
 #include "Render/ResourceManager.h"
 #include "Render/TextTexture.h"
 #include "Scene/KrustyKrabLayout.h"
 #include "Scene/SceneManager.h"
+#include "Scene/EndingScene.h"
 #include "Scene/TitleScene.h"
 
 #include <algorithm>
@@ -24,6 +29,7 @@
 #include <fstream>
 #include <cmath>
 #include <iostream>
+
 #include <vector>
 
 namespace {
@@ -37,11 +43,16 @@ const char* kTrayPath = "obj/imported/fast-food-tray/FastFoodTray.obj";
 const char* kPlatePath = "obj/props/plate/plate.obj";
 const char* kTrashBinPath = "obj/props/trash-bin/trash-bin.obj";
 const char* kCupPath = "obj/props/coke/coke-cup.obj";
+const char* kFryBagPath = "obj/props/coral-fryer/fry-bag.obj";
+const char* CupAccessoryPath(CupAccessory type) {
+    return type == CupAccessory::Lid ? "obj/props/coke/cup-lid.obj" : "obj/props/coke/cup-straw.obj";
+}
 const char* kIngredientModels[] = {
     "BottomBun.obj", "Patty.obj", "Lettuce.obj", "Cheese.obj", "Pickle.obj",
     "Tomato.obj", "Onion.obj", "KetchupBottle.obj", "MustardBottle.obj", "TopBun.obj"
 };
 std::string IngredientModelPath(IngredientType type) {
+    if (type == IngredientType::Coral) return "obj/props/coral-fryer/coral.obj";
     return std::string("obj/imported/burger-ingredients/") + kIngredientModels[static_cast<int>(type)];
 }
 const char* kPlayerModelPath = "obj/imported/spongebob-squarepants/spongebob_bind.obj";
@@ -118,11 +129,17 @@ bool ContainsXZ(const Collider& box, const glm::vec3& point, float radius) {
 }
 
 const glm::vec3 kClearColor(0.12f, 0.27f, 0.39f);
+const glm::vec3 kNightClearColor(0.015f, 0.035f, 0.085f);
 const glm::vec3 kLightDirection(-0.5f, -1.0f, -0.6f);
 } // namespace
 
+PlayScene::PlayScene(int slot, int day, Wallet carriedWallet)
+    : saveSlot(slot), wallet(carriedWallet), openingBalance(wallet.GetBalance()) {
+    dayManager.day = std::clamp(day, DayManager::kFirstDay, DayManager::kLastDay);
+}
+
 void PlayScene::Enter() {
-    wallet = {};
+    lastClockUpdate = glfwGetTime();
     player.camera.fovDegrees = 55.0f;
     player.camera.farPlane = 250.0f;
     if (!player.LoadSkinnedModel(kPlayerGltfPath, kPlayerHeight) &&
@@ -155,12 +172,15 @@ void PlayScene::Exit() {
     InputManager::SetCursorCaptured(false);
     player.SetCollisionWorld(nullptr);
     collisions.Clear();
+    pickingWalls.clear();
     spatulaPickup = nullptr;
     interactions.Clear(player);
     ingredientBoxMesh.reset();
     pendingIngredient.reset();
+    pendingCupAccessory.reset();
     pendingTray = false;
     pendingCup = false;
+    pendingFryBag = false;
     pendingPlate = false;
     customerManager.customers.clear(); // 손님 메시(GL 버퍼)는 컨텍스트가 살아 있을 때 지운다
     squidward.Unload();
@@ -172,6 +192,8 @@ void PlayScene::Exit() {
     introShownLine = nullptr;
     startBannerTime = -1.0f;
     ui.Release();
+    sodaDispenser.reset();
+    drinkShelf.reset();
     map.reset();
 }
 
@@ -323,6 +345,34 @@ void PlayScene::LoadMap() {
         Collider(MapToWorld(kOfficeDoor.min), MapToWorld(kOfficeDoor.max)),
         MapToWorld(kOfficeDoor.first), MapToWorld(kOfficeDoor.second),
         map->GetKitchenOfficeDoorMesh()));
+    auto dispenserModel = std::make_unique<Model>();
+    if (dispenserModel->LoadObj("obj/props/soda-dispenser/soda-dispenser.obj")) {
+        sodaDispenserMatrix = glm::translate(mapMatrix, kSodaDispenserPosition) *
+            glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        const Collider bounds = Collider::FromLocalBounds(dispenserModel->GetBoundsMin(),
+            dispenserModel->GetBoundsMax(), sodaDispenserMatrix);
+        collisions.Add(bounds);
+        collisions.AddDropObstacle(bounds);
+        sodaDispenser = std::move(dispenserModel);
+
+        auto cola = std::make_shared<Model>();
+        if (cola->LoadObj("obj/props/coke/cola-surface.obj")) {
+            // 왼쪽 빨간 버튼부터 아래 받침대 사이의 컵을 대는 부분.
+            const Collider nozzle = Collider::FromLocalBounds(glm::vec3(-2.10f, 4.58f, 0.38f),
+                glm::vec3(-0.90f, 6.90f, 1.52f), sodaDispenserMatrix);
+            interactions.Add(std::make_unique<SodaNozzle>(nozzle, std::move(cola)));
+        }
+    }
+
+    auto prettyBurgerModel = std::make_unique<Model>();
+    if (prettyBurgerModel->LoadObj("obj/props/pretty-burger-maker/pretty-burger-maker.obj")) {
+        auto maker = std::make_unique<PrettyBurgerMaker>(
+            std::move(prettyBurgerModel), glm::translate(mapMatrix, kPrettyBurgerMakerPosition));
+        collisions.Add(maker->GetWorldCollider());
+        collisions.AddDropObstacle(maker->GetWorldCollider());
+        interactions.Add(std::move(maker));
+    }
+
     auto binModel = std::make_unique<Model>();
     if (binModel->LoadObj(kTrashBinPath)) {
         auto bin = std::make_unique<TrashBin>(std::move(binModel), glm::translate(mapMatrix, kTrashBinPosition));
@@ -330,9 +380,16 @@ void PlayScene::LoadMap() {
         collisions.AddDropObstacle(bin->GetWorldCollider());
         interactions.Add(std::move(bin));
     }
+    auto signModel = std::make_unique<Model>();
+    if (signModel->LoadObj("obj/props/shopsign/shop-sign.obj")) {
+        interactions.Add(std::make_unique<ShopSign>(
+            std::move(signModel), glm::translate(mapMatrix, kShopSignPosition), dayManager));
+    }
     SetupIngredientBoxes();
     SetupTrayStack();
     SetupCupStack();
+    SetupDrinkShelf();
+    SetupCoralFryer();
     SetupPlateStack();
     // 그릴 본체와 조리 면의 위치는 집게리아 OBJ 원본 좌표를 사용한다.
     std::vector<glm::vec3> grillPositions;
@@ -354,6 +411,8 @@ void PlayScene::LoadMap() {
 
 void PlayScene::SetupCollisions() {
     collisions.Clear();
+    collisions.SetDropFloorHeight(MapToWorld(glm::vec3(0.0f, kDropFloorY, 0.0f)).y);
+    pickingWalls.clear();
     const auto addRect = [&](float minX, float minZ, float maxX, float maxZ) {
         collisions.Add(Collider(MapToWorld(glm::vec3(minX, kFloorY - 1.0f, minZ)),
                                 MapToWorld(glm::vec3(maxX, -109.0f, maxZ))));
@@ -367,12 +426,15 @@ void PlayScene::SetupCollisions() {
         const Collider volume(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
                               MapToWorld(glm::vec3(rect.maxX, top, rect.maxZ)));
         collisions.AddDropObstacle(volume);
+        if (rect.isWall) pickingWalls.push_back(volume);
         if (i >= 10 && i < 18) collisions.AddSupport(volume);
     }
     for (const auto& rect : kOfficeCollisionRects) {
         addRect(rect.minX, rect.minZ, rect.maxX, rect.maxZ);
-        collisions.AddDropObstacle(Collider(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
-                                            MapToWorld(glm::vec3(rect.maxX, -109.0f, rect.maxZ))));
+        const Collider volume(MapToWorld(glm::vec3(rect.minX, kFloorY, rect.minZ)),
+                              MapToWorld(glm::vec3(rect.maxX, -109.0f, rect.maxZ)));
+        collisions.AddDropObstacle(volume);
+        pickingWalls.push_back(volume);
     }
     // 테이블과 통 의자는 맵의 손님 배치와 같은 좌표를 공유한다.
     for (const auto& table : kTablesInObj) {
@@ -393,22 +455,36 @@ void PlayScene::SetupCollisions() {
         }
     }
     // 창고 재료 상자는 월드 단위 크기로 생성하므로 충돌도 같은 크기를 사용한다.
-    for (int i = 0; i < 8; ++i) {
-        const glm::vec3 center = MapToWorld(glm::vec3(i < 4 ? kBoxLeftX : kBoxRightX,
-            kFloorY, kBoxFirstZ + (i % 4) * kBoxSpacingZ));
+    const auto addBoxCollision = [&](const glm::vec3& position) {
+        const glm::vec3 center = MapToWorld(position);
         const Collider box(center + glm::vec3(-0.26f, -0.01f, -0.26f),
                            center + glm::vec3(0.26f, 0.50f, 0.26f));
         collisions.Add(box);
         collisions.AddDropObstacle(box);
         collisions.AddSupport(box);
+    };
+    for (int i = 0; i < 8; ++i) {
+        addBoxCollision(glm::vec3(i < 4 ? kBoxLeftX : kBoxRightX, kFloorY, kBoxFirstZ + (i % 4) * kBoxSpacingZ));
     }
+    addBoxCollision(kCoralBoxPosition);
     player.SetCollisionWorld(&collisions);
 }
 
 void PlayScene::Update(float deltaTime) {
     if (cutsceneCapture) deltaTime = 1.0f / 30.0f; // 캡처는 컴퓨터 속도와 상관없이 같은 장면이 찍히게
+    const double now = glfwGetTime();
+    const double clockDelta = now - lastClockUpdate;
+    lastClockUpdate = now; // 컷신 동안에도 갱신해 둬야 컷신이 끝난 뒤 시계가 한꺼번에 튀지 않는다
     if (introActive) {
         UpdateIntro(deltaTime);
+        return;
+    }
+
+    const int dayOffset = static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_RIGHT)) -
+        static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_LEFT));
+    const int requestedDay = dayManager.day + dayOffset;
+    if (sceneManager && dayOffset != 0 && requestedDay >= DayManager::kFirstDay && requestedDay <= DayManager::kLastDay) {
+        sceneManager->ChangeScene(std::make_unique<PlayScene>(saveSlot, requestedDay, wallet));
         return;
     }
     if (InputManager::GetKeyDown(GLFW_KEY_ESCAPE)) {
@@ -451,6 +527,14 @@ void PlayScene::Update(float deltaTime) {
     if (!loadAttempted) { // 실패해도 매 프레임 다시 읽지 않는다
         loadAttempted = true;
         LoadMap();
+        lastClockUpdate = glfwGetTime();
+    } else if (map) {
+        dayManager.Update(clockDelta);
+        if (dayManager.IsFinished() && sceneManager) {
+            sceneManager->ChangeScene(std::make_unique<EndingScene>(
+                dayManager.day, wallet.GetBalance() - openingBalance, dayManager.quota, wallet, saveSlot));
+            return;
+        }
     }
 
     if (introActive) return; // 맵을 읽으면서 컷신이 시작됐다
@@ -462,11 +546,12 @@ void PlayScene::Update(float deltaTime) {
     // 테스트: 음식 서빙이 생기기 전까지 F 키로 앉아 있는 손님에게 밥을 준다
     if (InputManager::GetKeyDown(GLFW_KEY_F)) customerManager.StartEatingAll();
     player.Update(deltaTime);
-    interactions.Update(player, map && InputManager::IsCursorCaptured(), kInteractionDistance);
+    interactions.Update(player, map && InputManager::IsCursorCaptured(), kInteractionDistance, pickingWalls);
     if (!interactions.Contains(spatulaPickup)) spatulaPickup = nullptr;
     bool grilling = false;
     for (const auto& object : interactions.Objects()) {
         if (auto* pickup = dynamic_cast<PickupObject*>(object.get())) pickup->Update(deltaTime);
+        else if (auto* fryer = dynamic_cast<Fryer*>(object.get())) fryer->Update(deltaTime);
         if (auto* ingredient = dynamic_cast<IngredientPickup*>(object.get()); ingredient && ingredient->IsOnGrill())
             grilling = true;
     }
@@ -483,12 +568,20 @@ void PlayScene::Update(float deltaTime) {
         DispenseCup();
         pendingCup = false;
     }
+    if (pendingFryBag) {
+        DispenseFryBag();
+        pendingFryBag = false;
+    }
+    if (pendingCupAccessory) {
+        DispenseCupAccessory(*pendingCupAccessory);
+        pendingCupAccessory.reset();
+    }
     if (pendingPlate) {
         DispensePlate();
         pendingPlate = false;
     }
     orderManager.Update(deltaTime);
-    if (map) customerManager.Update(deltaTime);
+    if (map) customerManager.Update(deltaTime, dayManager.IsOpen());
     if (squidwardLoaded) squidward.Update(deltaTime);
 }
 
@@ -515,6 +608,86 @@ void PlayScene::DispenseTray() {
     tray->OnInteract(player);
     tray->UpdateHeld(player);
     interactions.Add(std::move(tray));
+}
+
+void PlayScene::SetupDrinkShelf() {
+    auto shelf = std::make_unique<Model>();
+    if (!shelf->LoadObj("obj/props/drink-shelf/drink-shelf.obj")) return;
+
+    drinkShelfMatrix = glm::translate(mapMatrix, kDrinkShelfPosition) *
+        glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0, 1, 0)) *
+        glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 0.90f, 1.0f));
+    const Collider bounds = Collider::FromLocalBounds(shelf->GetBoundsMin(), shelf->GetBoundsMax(), drinkShelfMatrix);
+    collisions.Add(bounds);
+    collisions.AddDropObstacle(bounds);
+    drinkShelf = std::move(shelf);
+
+    for (const CupAccessory type : {CupAccessory::Lid, CupAccessory::Straw}) {
+        auto model = std::make_unique<Model>();
+        if (!model->LoadObj(CupAccessoryPath(type))) continue;
+
+        const bool isLid = type == CupAccessory::Lid;
+        const glm::vec4 shelfTop(isLid ? -1.2f : 1.6f, 4.36f, 0.25f, 1.0f);
+        glm::mat4 base = glm::translate(glm::mat4(1.0f), glm::vec3(drinkShelfMatrix * shelfTop));
+        if (!isLid) {
+            base = glm::translate(base, glm::vec3(0.0f, 0.007f, 0.0f));
+            base = glm::rotate(base, glm::radians(90.0f), glm::vec3(1, 0, 0));
+        }
+        interactions.Add(std::make_unique<TrayStack>(std::move(model), base,
+            [this, type] { pendingCupAccessory = type; }, isLid ? 5 : 4,
+            isLid ? 0.012f : 0.022f, isLid ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
+    }
+    auto bags = std::make_unique<Model>();
+    if (bags->LoadObj(kFryBagPath)) {
+        const glm::vec3 top(drinkShelfMatrix * glm::vec4(0.18f, 4.36f, -0.47f, 1.0f));
+        const glm::mat4 base = glm::translate(glm::mat4(1.0f), top);
+        interactions.Add(std::make_unique<TrayStack>(std::move(bags), base,
+            [this] { pendingFryBag = true; }, 4, 0.019f));
+    }
+}
+
+void PlayScene::SetupCoralFryer() {
+    const auto placement = [&](const glm::vec3& position) {
+        const glm::mat4 base = glm::translate(glm::mat4(1.0f), MapToWorld(position));
+        return glm::scale(base, glm::vec3(mapScale / kFryerPartAssetScale));
+    };
+    for (const auto& well : kFryerWells) {
+        auto oil = std::make_unique<Model>();
+        auto basket = std::make_unique<Model>();
+        auto valve = std::make_unique<Model>();
+        if (!oil->LoadObj("obj/props/coral-fryer/oil.obj") ||
+            !basket->LoadObj(well.basketPath) || !valve->LoadObj(well.valvePath)) continue;
+
+        auto fryer = std::make_unique<Fryer>(Collider(MapToWorld(well.min), MapToWorld(well.max)),
+            std::move(oil), placement(well.oil));
+        auto* station = fryer.get();
+        interactions.Add(std::move(fryer));
+        interactions.Add(std::make_unique<FryerBasket>(std::move(basket), placement(well.basket), *station));
+        interactions.Add(std::make_unique<FryerValve>(std::move(valve), placement(well.valve), *station));
+    }
+}
+
+void PlayScene::DispenseFryBag() {
+    if (player.heldObject) return;
+    auto model = std::make_unique<Model>();
+    if (!model->LoadObj(kFryBagPath)) return;
+
+    auto bag = std::make_unique<FryBag>(std::move(model));
+    bag->OnInteract(player);
+    bag->UpdateHeld(player);
+    interactions.Add(std::move(bag));
+}
+
+void PlayScene::DispenseCupAccessory(CupAccessory type) {
+    if (player.heldObject) return;
+
+    auto model = std::make_unique<Model>();
+    if (!model->LoadObj(CupAccessoryPath(type))) return;
+
+    auto accessory = std::make_unique<CupAccessoryPickup>(type, std::move(model));
+    accessory->OnInteract(player);
+    accessory->UpdateHeld(player);
+    interactions.Add(std::move(accessory));
 }
 
 void PlayScene::SetupCupStack() {
@@ -574,6 +747,10 @@ void PlayScene::SetupIngredientBoxes() {
         interactions.Add(std::make_unique<IngredientBox>(type, position, ingredientBoxMesh.get(), contentsTexture,
             [this](IngredientType selected) { pendingIngredient = selected; }));
     }
+    Texture* coralTexture = ResourceManager::Get().GetTexture("obj/props/coral-fryer/coral-box.png");
+    const glm::vec3 coralBox = MapToWorld(kCoralBoxPosition) + glm::vec3(0, 0.25f, 0);
+    interactions.Add(std::make_unique<IngredientBox>(IngredientType::Coral, coralBox, ingredientBoxMesh.get(),
+        coralTexture, [this](IngredientType selected) { pendingIngredient = selected; }));
 }
 
 void PlayScene::DispenseIngredient(IngredientType type) {
@@ -583,7 +760,9 @@ void PlayScene::DispenseIngredient(IngredientType type) {
         std::cerr << "[PlayScene] 재료 모델을 불러오지 못했습니다.\n";
         return;
     }
-    auto ingredient = std::make_unique<IngredientPickup>(type, std::move(model));
+    std::unique_ptr<PickupObject> ingredient;
+    if (type == IngredientType::Coral) ingredient = std::make_unique<CoralPickup>(std::move(model));
+    else ingredient = std::make_unique<IngredientPickup>(type, std::move(model));
     SoundManager::PlaySFX("pickup", 0.7f, 0.08f);
     ingredient->OnInteract(player);
     ingredient->UpdateHeld(player);
@@ -591,7 +770,9 @@ void PlayScene::DispenseIngredient(IngredientType type) {
 }
 
 void PlayScene::Render() {
-    glClearColor(kClearColor.r, kClearColor.g, kClearColor.b, 1.0f);
+    const float nightBlend = dayManager.GetOutdoorNightBlend();
+    const glm::vec3 clearColor = glm::mix(kClearColor, kNightClearColor, nightBlend);
+    glClearColor(clearColor.r, clearColor.g, clearColor.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     if (!map) {
         if (paused && InputManager::GetWindow()) {
@@ -617,6 +798,11 @@ void PlayScene::Render() {
         shaders.SetMat4("uView", view);
         shaders.SetVec3("uLightDirection", glm::normalize(kLightDirection));
         shaders.SetBool("uReferenceLighting", true);
+        shaders.SetFloat("uOutdoorNightBlend", nightBlend);
+        shaders.SetVec3("uMainInteriorMin", MapToWorld(kMainInteriorMin));
+        shaders.SetVec3("uMainInteriorMax", MapToWorld(kMainInteriorMax));
+        shaders.SetVec3("uStorageInteriorMin", MapToWorld(kStorageInteriorMin));
+        shaders.SetVec3("uStorageInteriorMax", MapToWorld(kStorageInteriorMax));
         shaders.SetInt("uTexture", 0);
     };
 
@@ -630,7 +816,14 @@ void PlayScene::Render() {
     useShader("map");
     player.Render(shaders); // glTF 모델을 쓰면 아무것도 안 그린다
     if (squidwardLoaded) squidward.RenderProps(shaders); // 손에 든 영수증
+    // 표지판을 먼저 그리고 맵의 반투명 현관 옆 유리창를 그 위로 합성한다.
+    for (const auto& object : interactions.Objects()) {
+        if (const auto* sign = dynamic_cast<ShopSign*>(object.get()))
+            sign->GetModel().Draw(shaders, sign->GetMatrix(), camera.position);
+    }
     map->Draw(shaders, mapMatrix, camera.position);
+    if (sodaDispenser) sodaDispenser->Draw(shaders, sodaDispenserMatrix, camera.position);
+    if (drinkShelf) drinkShelf->Draw(shaders, drinkShelfMatrix, camera.position);
     const bool holdingSpatula = spatulaPickup && player.heldObject == spatulaPickup;
     const Model* spatula = spatulaPickup ? &spatulaPickup->GetModel() : nullptr;
     const glm::mat4 spatulaMatrix = spatulaPickup ? spatulaPickup->GetMatrix() : glm::mat4(1.0f);
@@ -653,6 +846,12 @@ void PlayScene::Render() {
             shaders.SetFloat("uOpacity", 1.0f);
             box->Render(shaders);
             box->DrawPreview(shaders);
+        } else if (const auto* maker = dynamic_cast<PrettyBurgerMaker*>(object.get())) {
+            maker->GetModel().Draw(shaders, maker->GetMatrix(), camera.position);
+        } else if (const auto* fryer = dynamic_cast<Fryer*>(object.get())) {
+            fryer->DrawWell(shaders, camera.position);
+        } else if (const auto* valve = dynamic_cast<FryerValve*>(object.get())) {
+            valve->GetModel().Draw(shaders, valve->GetMatrix(), camera.position);
         } else if (const auto* bin = dynamic_cast<TrashBin*>(object.get())) {
             bin->GetModel().Draw(shaders, bin->GetMatrix(), camera.position);
         } else if (auto* stack = dynamic_cast<TrayStack*>(object.get())) {
@@ -662,7 +861,7 @@ void PlayScene::Render() {
             if (ingredient && (ingredient->IsAttached() || ingredient->IsOnSpatula())) continue;
             if (pickup == spatulaPickup || pickup == player.heldObject ||
                 (player.heldObject && pickup->GetSupport() == player.heldObject)) continue;
-            pickup->GetModel().Draw(shaders, pickup->GetMatrix(), camera.position);
+            pickup->DrawModel(shaders, pickup->GetMatrix(), camera.position);
             if (const auto* plate = dynamic_cast<PlatePickup*>(pickup))
                 plate->DrawContents(shaders, plate->GetMatrix(), camera.position);
         }
@@ -670,8 +869,10 @@ void PlayScene::Render() {
 
     const auto drawTrayContents = [&](const TrayPickup& tray, const glm::mat4& matrix, float opacity) {
         const glm::mat4 transform = matrix * glm::inverse(tray.GetMatrix());
+        if (const auto* bag = tray.GetFryBag())
+            bag->DrawModel(shaders, transform * bag->GetMatrix(), camera.position, opacity);
         if (const auto* cup = tray.GetCup())
-            cup->GetModel().Draw(shaders, transform * cup->GetMatrix(), camera.position, opacity);
+            cup->DrawModel(shaders, transform * cup->GetMatrix(), camera.position, opacity);
         if (const auto* plate = dynamic_cast<const PlatePickup*>(tray.GetPlate())) {
             const glm::mat4 plateMatrix = transform * plate->GetMatrix();
             plate->GetModel().Draw(shaders, plateMatrix, camera.position, opacity);
@@ -702,21 +903,34 @@ void PlayScene::Render() {
     const auto* focusedPickup = dynamic_cast<PickupObject*>(focusedObject);
     const auto* focusedStack = dynamic_cast<TrayStack*>(focusedObject);
     const auto* focusedBin = dynamic_cast<TrashBin*>(focusedObject);
+    const auto* focusedSign = dynamic_cast<ShopSign*>(focusedObject);
+    const auto* focusedNozzle = dynamic_cast<SodaNozzle*>(focusedObject);
+    const auto* focusedMaker = dynamic_cast<PrettyBurgerMaker*>(focusedObject);
+    const auto* focusedFryer = dynamic_cast<Fryer*>(focusedObject);
+    const auto* focusedValve = dynamic_cast<FryerValve*>(focusedObject);
+    const bool outlineNozzle = focusedNozzle && sodaDispenser && focusedNozzle->CanFocus(player);
     const Mesh* outlineMesh = focusedDoor ? focusedDoor->GetOutlineMesh() : (focusedBox ? focusedBox->mesh : nullptr);
-    const Model* outlineModel = focusedPickup ? &focusedPickup->GetModel() :
-        (focusedStack ? &focusedStack->GetModel() : (focusedBin ? &focusedBin->GetModel() : nullptr));
+    const Model* outlineModel = focusedFryer ? map.get() :
+        focusedValve ? &focusedValve->GetModel() :
+        focusedMaker ? &focusedMaker->GetModel() :
+        focusedPickup ? &focusedPickup->GetModel() :
+        (focusedStack ? &focusedStack->GetModel() : (focusedBin ? &focusedBin->GetModel() :
+            (focusedSign ? &focusedSign->GetModel() : (outlineNozzle ? sodaDispenser.get() : nullptr))));
     if (outlineMesh || outlineModel) {
         shaders.Use("outline");
         shaders.SetMat4("uProjection", projection);
         shaders.SetMat4("uView", view);
-        const glm::mat4 outlinedMatrix = focusedPickup ? focusedPickup->GetMatrix() :
+        const glm::mat4 outlinedMatrix = focusedValve ? focusedValve->GetMatrix() :
+            focusedMaker ? focusedMaker->GetMatrix() :
+            focusedPickup ? focusedPickup->GetMatrix() :
             (focusedStack ? focusedStack->GetMatrix() : (focusedBin ? focusedBin->GetMatrix() :
-                (focusedBox ? focusedBox->transform.GetMatrix() : mapMatrix)));
+                (focusedSign ? focusedSign->GetMatrix() : (focusedBox ? focusedBox->transform.GetMatrix() :
+                    (outlineNozzle ? sodaDispenserMatrix : mapMatrix)))));
 
         const auto drawOutlineGeometry = [&](const glm::mat4& matrix) {
             shaders.SetMat4("uModel", matrix);
             if (focusedStack) focusedStack->DrawGeometry(shaders, matrix);
-            else if (outlineModel) outlineModel->DrawGeometry();
+            else if (outlineModel) outlineModel->DrawGeometry(outlineNozzle ? "ColaNozzle" : (focusedFryer ? "Frier1Mtl" : ""));
             else outlineMesh->Draw();
             if (const auto* plate = dynamic_cast<const PlatePickup*>(focusedPickup))
                 plate->DrawContentsGeometry(shaders, matrix);
@@ -729,21 +943,29 @@ void PlayScene::Render() {
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glDepthMask(GL_FALSE);
         glDepthFunc(GL_LEQUAL);
+        // 같은 표면을 그린 깊이 값의 반올림 오차로 스텐실에 구멍이 생기지 않게 한다.
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(-0.5f, -1.0f);
         drawOutlineGeometry(outlinedMatrix);
+        glDisable(GL_POLYGON_OFFSET_FILL);
 
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glStencilFunc(GL_NOTEQUAL, 1, 0xFF);
         glStencilMask(0x00);
-        glDisable(GL_DEPTH_TEST);
         const glm::vec3 boundsMin = outlineModel ? outlineModel->GetBoundsMin() : outlineMesh->GetBoundsMin();
         const glm::vec3 boundsMax = outlineModel ? outlineModel->GetBoundsMax() : outlineMesh->GetBoundsMax();
-        const glm::vec3 center = (boundsMin + boundsMax) * 0.5f;
+        glm::vec3 center = (boundsMin + boundsMax) * 0.5f;
+        if (outlineNozzle || focusedFryer) {
+            const Collider focusBounds = focusedObject->GetWorldCollider();
+            const glm::vec3 worldCenter = (focusBounds.min + focusBounds.max) * 0.5f;
+            center = glm::vec3(glm::inverse(outlinedMatrix) * glm::vec4(worldCenter, 1.0f));
+        }
+        const glm::vec3 outlineScale = outlineNozzle ? glm::vec3(1.14f, 1.09f, 1.10f) : glm::vec3(1.08f, 1.05f, 1.08f);
         const glm::mat4 expanded = outlinedMatrix * glm::translate(glm::mat4(1.0f), center) *
-            glm::scale(glm::mat4(1.0f), glm::vec3(1.08f, 1.05f, 1.08f)) *
+            glm::scale(glm::mat4(1.0f), outlineScale) *
             glm::translate(glm::mat4(1.0f), -center);
         drawOutlineGeometry(expanded);
 
-        glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LESS);
         glDepthMask(GL_TRUE);
         glStencilMask(0xFF);
@@ -754,7 +976,7 @@ void PlayScene::Render() {
         // 월드 깊이와 분리해 벽 가까이에서도 1인칭 도구가 가려지지 않게 한다.
         glClear(GL_DEPTH_BUFFER_BIT);
         useShader("map");
-        held->GetModel().Draw(shaders, held->GetMatrix(), camera.position);
+        held->DrawModel(shaders, held->GetMatrix(), camera.position);
         if (const auto* tool = dynamic_cast<SpatulaPickup*>(held)) {
             if (const auto* patty = tool->GetPatty())
                 patty->GetModel().Draw(shaders, tool->PattyMatrix(), camera.position);
@@ -769,7 +991,7 @@ void PlayScene::Render() {
         DrawIntroOverlay(width, height);
     } else {
         DrawOrderTickets(width, height);
-        DrawMoney(width, height);
+        DrawShiftHud(width, height);
         if (player.IsFirstPerson()) DrawCrosshair(width, height);
         DrawStartBanner(width, height);
     }
@@ -873,39 +1095,58 @@ void PlayScene::DrawCrosshair(int width, int height) {
                           innerLength, innerThickness), glm::vec4(1.0f));
     ui.DrawRect(glm::vec4(centerX - innerThickness * 0.5f, centerY - innerLength * 0.5f,
                           innerThickness, innerLength), glm::vec4(1.0f));
+    if (!paused && InputManager::IsCursorCaptured()) {
+        const auto hint = interactions.GetHint(player);
+        if (hint != InteractionSystem::Hint::None) {
+            const char* icon = hint == InteractionSystem::Hint::InteractKey
+                ? "ui/interaction_key_e.png" : "ui/interaction_left_click.png";
+            ui.DrawImage(icon, glm::vec4(centerX + 12.0f * scale, centerY - 34.0f * scale,
+                28.0f * scale, 28.0f * scale));
+        }
+    }
     ui.End();
 }
 
-void PlayScene::DrawMoney(int width, int height) {
+void PlayScene::DrawShiftHud(int width, int height) {
     const float scale = std::min(width / 1280.0f, height / kUIReferenceHeight);
     constexpr float glyphWidth = 21.0f;
-    constexpr float glyphHeight = 28.0f;
-    constexpr float atlasCell = 1.0f / 12.0f;
-    std::string amount = std::to_string(GetMoney());
-    for (int i = static_cast<int>(amount.size()) - 3; i > 0; i -= 3)
-        amount.insert(static_cast<size_t>(i), 1, ',');
-    amount.insert(amount.begin(), '$');
+    const std::string amount = Wallet::FormatAmount(GetMoney());
 
     const float panelWidth = (78.0f + glyphWidth * static_cast<float>(amount.size())) * scale;
-    const glm::vec4 rect(width - 24.0f * scale - panelWidth, 16.0f * scale, panelWidth, 48.0f * scale);
+    const float right = width - 24.0f * scale;
+    const glm::vec4 clockRect(right - 156.0f * scale, 16.0f * scale, 156.0f * scale, 34.0f * scale);
+    const std::string dayText = "Day " + std::to_string(dayManager.day);
+    const float clockGlyphScale = 0.8f * scale;
+    constexpr float spaceAdvance = 0.45f;
+    const float dayWidth = 28.0f * scale +
+        glyphWidth * clockGlyphScale * (static_cast<float>(dayText.size() - 1) + spaceAdvance);
+    const glm::vec4 dayRect(clockRect.x - 8.0f * scale - dayWidth, clockRect.y, dayWidth, clockRect.w);
+    const glm::vec4 rect(right - panelWidth, clockRect.y + clockRect.w + 8.0f * scale, panelWidth, 48.0f * scale);
     const glm::vec4 ink(0.12f, 0.25f, 0.16f, 1.0f);
 
+    const auto drawCard = [&](const glm::vec4& panel) {
+        ui.DrawImage(kTicketCardPath, panel + glm::vec4(4.0f, 4.0f, 0.0f, 0.0f) * scale, kTicketShadowColor);
+        ui.DrawImage(kTicketCardPath, panel, glm::vec4(1.0f, 0.98f, 0.85f, 1.0f));
+    };
     ui.Begin(width, height);
-    ui.DrawImage(kTicketCardPath, rect + glm::vec4(4.0f, 4.0f, 0.0f, 0.0f) * scale, kTicketShadowColor);
-    ui.DrawImage(kTicketCardPath, rect, glm::vec4(1.0f, 0.98f, 0.85f, 1.0f));
+    drawCard(dayRect);
+    ui.DrawHudText(dayText, dayRect.x + 14.0f * scale, dayRect.y + 6.0f * scale, clockGlyphScale, ink);
+    drawCard(clockRect);
+    ui.DrawHudText(dayManager.GetClockText(), clockRect.x + 14.0f * scale, clockRect.y + 6.0f * scale, clockGlyphScale, ink);
+    if (dayManager.IsClosingSoon()) {
+        const glm::vec4 badge(right + 4.0f * scale, clockRect.y + 5.0f * scale, 18.0f * scale, 24.0f * scale);
+        ui.DrawImage(kTicketCardPath, badge, glm::vec4(1.0f, 0.91f, 0.87f, 1.0f));
+        const glm::vec4 red(0.78f, 0.09f, 0.13f, 1.0f);
+        ui.DrawRect(glm::vec4(badge.x + 7.0f * scale, badge.y + 4.0f * scale, 4.0f * scale, 10.0f * scale), red);
+        ui.DrawRect(glm::vec4(badge.x + 7.0f * scale, badge.y + 16.0f * scale, 4.0f * scale, 4.0f * scale), red);
+    }
+    drawCard(rect);
     ui.DrawImage("obj/imported/krusty-krab-interior/Dollar2_diff.png",
         glm::vec4(rect.x + 12.0f * scale, rect.y + 12.0f * scale, 48.0f * scale, 24.0f * scale));
     ui.DrawRect(glm::vec4(rect.x + 67.0f * scale, rect.y + 11.0f * scale, 2.0f * scale, 26.0f * scale),
         glm::vec4(0.57f, 0.68f, 0.51f, 1.0f));
 
-    float x = rect.x + 73.0f * scale;
-    for (char glyph : amount) {
-        const int cell = glyph == '$' ? 11 : (glyph == ',' ? 10 : glyph - '0');
-        ui.DrawImageRegion("ui/money_digits.png",
-            glm::vec4(x, rect.y + 10.0f * scale, glyphWidth * scale, glyphHeight * scale),
-            glm::vec4(cell * atlasCell, 0.0f, atlasCell, 1.0f), ink);
-        x += glyphWidth * scale;
-    }
+    ui.DrawHudText(amount, rect.x + 73.0f * scale, rect.y + 10.0f * scale, scale, ink);
     ui.End();
 }
 

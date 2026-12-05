@@ -1,0 +1,14 @@
+newmtl LidEdge
+Kd 0.67 0.81 0.84
+
+newmtl LidTop
+Kd 0.92 0.95 0.93
+
+newmtl StrawMark
+Kd 0.18 0.31 0.35
+
+newmtl StrawCream
+Kd 0.98 0.95 0.80
+
+newmtl StrawRed
+Kd 0.88 0.15 0.21

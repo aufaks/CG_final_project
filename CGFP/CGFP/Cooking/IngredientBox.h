@@ -21,7 +21,8 @@ public:
     bool CanFocus(const Player&) const override { return !attached && !onSpatula; }
     bool IsAttached() const { return attached; }
     bool IsOnGrill() const { return onGrill; }
-    void OnInteract(Player& player) override { if (!onGrill && !onSpatula && !attached) PickupObject::OnInteract(player); }
+    bool CanPrimaryInteract() const override { return !onGrill && !onSpatula && !attached; }
+    void OnInteract(Player& player) override { if (CanPrimaryInteract()) PickupObject::OnInteract(player); }
     void PlaceOnGrill(const glm::vec3& position) {
         onGrill = true;
         onSpatula = false;
@@ -44,6 +45,9 @@ public:
         }
     }
     std::optional<CookState> GetCookState() const { return ingredient.GetCookState(); }
+    bool CanUseOn(const Player&, const InteractableObject& target) const override {
+        return dynamic_cast<const PlatePickup*>(&target) != nullptr;
+    }
     void UseOn(Player& player, InteractableObject* target) override {
         auto* plate = dynamic_cast<PlatePickup*>(target);
         if (!plate) return;
@@ -119,8 +123,11 @@ public:
         case IngredientType::Top_Bun: tile = 7; break;
         default: break;
         }
-        const float u0 = (tile % 4) * 0.25f + 0.002f, u1 = (tile % 4 + 1) * 0.25f - 0.002f;
-        const float v0 = tile < 4 ? 0.502f : 0.002f, v1 = tile < 4 ? 0.998f : 0.498f;
+        const bool fullTexture = type == IngredientType::Coral;
+        const float u0 = fullTexture ? 0.0f : (tile % 4) * 0.25f + 0.002f;
+        const float u1 = fullTexture ? 1.0f : (tile % 4 + 1) * 0.25f - 0.002f;
+        const float v0 = fullTexture ? 0.0f : (tile < 4 ? 0.502f : 0.002f);
+        const float v1 = fullTexture ? 1.0f : (tile < 4 ? 0.998f : 0.498f);
         std::vector<MeshVertex> vertices(4);
         vertices[0].position = {-0.25f, 0, -0.25f}; vertices[0].uv = {u0, v0};
         vertices[1].position = { 0.25f, 0, -0.25f}; vertices[1].uv = {u1, v0};
@@ -161,6 +168,7 @@ public:
         result->Upload(vertices, indices);
         return result;
     }
+    bool CanPrimaryInteract() const override { return static_cast<bool>(dispense); }
     void OnPrimaryInteract(Player&) override { if (dispense) dispense(type); }
     IngredientType GetType() const { return type; }
     void DrawPreview(ShaderManager& shaders) const {

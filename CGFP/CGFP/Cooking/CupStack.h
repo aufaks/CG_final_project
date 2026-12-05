@@ -8,16 +8,44 @@ public:
         : TrayStack(std::move(cup), base, std::move(dispense), 4, 0.04f) {}
 };
 
+enum class CupAccessory { Lid, Straw };
+
 class CupPickup : public PickupObject {
 public:
     explicit CupPickup(std::unique_ptr<Model> cup) : PickupObject(std::move(cup), glm::mat4(1.0f)) {}
 
-    bool CanFocus(const Player& player) const override { return !tray || !player.heldObject; }
+    bool HasCola() const { return static_cast<bool>(colaSurface); }
+    bool IsDrinkComplete() const { return HasCola() && lid && straw; }
+    bool CanReceiveItem(const PickupObject& item) const override;
+    bool ReceiveItem(Player& player, PickupObject& item) override;
+    bool FillWithCola(const std::shared_ptr<const Model>& surface) {
+        if (HasCola() || !surface) return false;
+        colaSurface = surface;
+        return true;
+    }
+    void DrawModel(ShaderManager& shaders, const glm::mat4& transform,
+                   const glm::vec3& camera, float opacity = 1.0f) const override {
+        PickupObject::DrawModel(shaders, transform, camera, opacity);
+        if (colaSurface) colaSurface->Draw(shaders, transform, camera, opacity);
+        const float rimHeight = GetModel().GetBoundsMax().y;
+        if (lid) lid->Draw(shaders, glm::translate(transform, glm::vec3(0, rimHeight, 0)), camera, opacity);
+        if (straw) straw->Draw(shaders, glm::translate(transform, glm::vec3(0, rimHeight - 0.075f, 0)), camera, opacity);
+    }
+
+    bool CanFocus(const Player& player) const override {
+        if (!tray || !player.heldObject) return true;
+        const auto* item = dynamic_cast<const PickupObject*>(player.heldObject);
+        return item && CanReceiveItem(*item);
+    }
     const TrayPickup* GetTray() const { return tray; }
     const InteractableObject* GetSupport() const override { return tray; }
     Collider GetWorldCollider() const override {
         if (!tray) return PickupObject::GetWorldCollider();
         return Collider::FromLocalBounds(GetModel().GetBoundsMin() - glm::vec3(0.01f), GetModel().GetBoundsMax() + glm::vec3(0.01f), GetMatrix());
+    }
+    bool CanUseOn(const Player&, const InteractableObject& target) const override {
+        const auto* selected = dynamic_cast<const TrayPickup*>(&target);
+        return selected && !selected->GetCup();
     }
     void UseOn(Player& player, InteractableObject* target) override {
         auto* selected = dynamic_cast<TrayPickup*>(target);
@@ -47,6 +75,7 @@ public:
         held[1] = glm::vec4(up, 0.0f);
         held[2] = glm::vec4(-forward, 0.0f);
         held[3] = glm::vec4(player.camera.position + forward * 0.60f + right * 0.34f - up * 0.25f, 1.0f);
+        held = glm::rotate(held, glm::radians(34.0f), glm::vec3(1.0f, 0.0f, 0.0f));
         held = glm::scale(held, glm::vec3(1.5f));
         const glm::vec3 center = (GetModel().GetBoundsMin() + GetModel().GetBoundsMax()) * 0.5f;
         SetHeldMatrix(glm::translate(held, -center));
@@ -64,5 +93,36 @@ private:
     glm::mat4 RestOrientation() const override {
         return glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0, 0, 1));
     }
+    std::shared_ptr<const Model> colaSurface;
+    std::shared_ptr<const Model> lid;
+    std::shared_ptr<const Model> straw;
     TrayPickup* tray = nullptr; // 상호작용 배열이 소유한다.
 };
+
+class CupAccessoryPickup : public PickupObject {
+public:
+    CupAccessoryPickup(CupAccessory type, std::unique_ptr<Model> model)
+        : PickupObject(std::move(model), glm::mat4(1.0f)), type(type) {}
+
+    CupAccessory GetType() const { return type; }
+    void UpdateHeld(const Player& player) override { UpdateHeldFlatItem(player); }
+
+private:
+    CupAccessory type;
+};
+
+inline bool CupPickup::CanReceiveItem(const PickupObject& item) const {
+    const auto* accessory = dynamic_cast<const CupAccessoryPickup*>(&item);
+    if (!tray || !HasCola() || !accessory) return false;
+    return accessory->GetType() == CupAccessory::Lid ? !lid : lid && !straw;
+}
+
+inline bool CupPickup::ReceiveItem(Player& player, PickupObject& item) {
+    if (!CanReceiveItem(item)) return false;
+    const auto& accessory = static_cast<const CupAccessoryPickup&>(item);
+    auto& installed = accessory.GetType() == CupAccessory::Lid ? lid : straw;
+    installed = item.GetSharedModel();
+    item.Destroy();
+    player.heldObject = nullptr;
+    return true;
+}

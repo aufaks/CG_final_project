@@ -30,7 +30,7 @@ public:
     bool LoadModels(); // 손님 모델들을 읽는다. 하나라도 읽으면 true
     void Setup(const CustomerLayout& layout, std::vector<Seat> seats, Squidward* squidward, OrderManager* orders);
 
-    void Update(float deltaTime);
+    void Update(float deltaTime, bool acceptNewCustomers);
     void Render(ShaderManager& shaders) const;
     // 주문을 마친 손님 머리 위에 주문 표시를 빌보드(시점 방향: 카메라 위치를 바라봄)로 그린다.
     // 하얀 둥근 카드 → 남은 시간만큼 높이가 줄어드는 색 카드(초록·노랑·빨강) → 버거 그림 순서로 세 장을 겹친다.

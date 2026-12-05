@@ -218,6 +218,7 @@
     <ClInclude Include="Object\CollisionWorld.h" />
     <ClInclude Include="Object\Door.h" />
     <ClInclude Include="Object\TrashBin.h" />
+    <ClInclude Include="Object\ShopSign.h" />
     <ClInclude Include="Object\InteractableObject.h" />
     <ClInclude Include="Object\InteractionSystem.h" />
     <ClInclude Include="Render\KrustyKrabRules.h" />
@@ -232,7 +233,10 @@
     <ClInclude Include="Cooking\IngredientBox.h" />
     <ClInclude Include="Cooking\TrayStack.h" />
     <ClInclude Include="Cooking\CupStack.h" />
+    <ClInclude Include="Cooking\CoralFryer.h" />
+    <ClInclude Include="Cooking\SodaNozzle.h" />
     <ClInclude Include="Cooking\Plate.h" />
+    <ClInclude Include="Cooking\PrettyBurgerMaker.h" />
     <ClInclude Include="Cooking\Seat.h" />
     <ClInclude Include="Order\CustomerManager.h" />
     <ClInclude Include="Order\DayManager.h" />
