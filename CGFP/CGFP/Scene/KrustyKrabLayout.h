@@ -59,11 +59,11 @@ struct FryerWellLayout {
 inline constexpr float kFryerPartAssetScale = 0.17f;
 inline const FryerWellLayout kFryerWells[] = {
     {{-2572.09f, -122.52f, 2602.27f}, {-2570.81f, -121.68f, 2604.43f},
-        {-2571.455f, -122.21f, 2603.39f}, {-2571.455f, -122.145f, 2603.39f},
+        {-2571.46f, -122.955f, 2603.395f}, {-2571.46f, -122.40f, 2603.395f},
         {-2571.735f, -122.8815f, 2605.0f},
         "obj/props/coral-fryer/basket-left.obj", "obj/props/coral-fryer/valve-left.obj"},
     {{-2570.29f, -122.52f, 2602.27f}, {-2569.01f, -121.68f, 2604.43f},
-        {-2569.635f, -122.21f, 2603.39f}, {-2569.635f, -122.145f, 2603.39f},
+        {-2569.645f, -122.955f, 2603.395f}, {-2569.645f, -122.40f, 2603.395f},
         {-2569.37f, -122.8815f, 2605.0f},
         "obj/props/coral-fryer/basket.obj", "obj/props/coral-fryer/valve.obj"}
 };
@@ -81,8 +81,10 @@ inline const glm::vec3 kPrepTablePosition(-2572.0f, kFloorY, 2615.2f);
 inline const glm::vec3 kTrashBinPosition(-2595.25f, kFloorY, 2603.2f);
 inline const glm::vec3 kTrayStackPosition(-2591.13f,-121.72f,2627.5f);
 inline const glm::vec3 kPlateStackPosition(-2593.87f,-121.72f,2627.5f);
-inline const glm::vec3 kCupStackPosition(-2588.4f,-121.72f,2627.5f);
+inline const glm::vec3 kFryBagStackPosition(-2589.0f,-121.72f,2627.5f);
+inline const glm::vec3 kCoralBagStackPosition(-2587.4f,-121.72f,2627.5f); // 산호 튀김 상자 더미 (감자튀김 봉투 오른쪽)
 inline const glm::vec3 kCoralBoxPosition(-2572.3f, kFloorY, 2633.4f);
+inline const glm::vec3 kPotatoBoxPosition(-2566.8f, kFloorY, 2638.6f);
 inline constexpr float kBoxLeftX = -2597.0f, kBoxRightX = -2558.0f, kBoxFirstZ = 2641.0f, kBoxSpacingZ = 9.0f;
 inline constexpr IngredientType kBoxTypes[] = { IngredientType::Bottom_Bun, IngredientType::Patty,
     IngredientType::Lettuce, IngredientType::Cheese, IngredientType::Pickle,

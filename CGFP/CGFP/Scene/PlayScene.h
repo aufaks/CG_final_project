@@ -63,7 +63,7 @@ private:
     void DispenseTray();
     void DispenseCup();
     void DispenseCupAccessory(CupAccessory type);
-    void DispenseFryBag();
+    void DispenseFryBag(const char* path);
     void DispensePlate();
     void DispenseIngredient(IngredientType type);
     void DispenseBundle(IngredientType type); // 창고 상자에서 재료 10개 묶음을 꺼내 손에 든다
@@ -154,7 +154,7 @@ private:
     std::optional<IngredientType> pendingBundle;
     bool pendingTray = false;
     bool pendingCup = false;
-    bool pendingFryBag = false;
+    const char* pendingFryBag = nullptr; // 다음 프레임에 꺼낼 봉투·상자 모델 경로
     std::optional<CupAccessory> pendingCupAccessory;
     bool pendingPlate = false;
     bool squidwardLoaded = false;

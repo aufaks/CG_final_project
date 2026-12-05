@@ -47,6 +47,7 @@ const char* kPlatePath = "obj/props/plate/plate.obj";
 const char* kTrashBinPath = "obj/props/trash-bin/trash-bin.obj";
 const char* kCupPath = "obj/props/coke/coke-cup.obj";
 const char* kFryBagPath = "obj/props/coral-fryer/fry-bag.obj";
+const char* kCoralBagPath = "obj/props/coral-fryer/coral-bag.obj";
 const char* CupAccessoryPath(CupAccessory type) {
     return type == CupAccessory::Lid ? "obj/props/coke/cup-lid.obj" : "obj/props/coke/cup-straw.obj";
 }
@@ -56,6 +57,7 @@ const char* kIngredientModels[] = {
 };
 std::string IngredientModelPath(IngredientType type) {
     if (type == IngredientType::Coral) return "obj/props/coral-fryer/coral.obj";
+    if (type == IngredientType::Potato) return "obj/props/coral-fryer/fries.obj";
     return std::string("obj/imported/burger-ingredients/") + kIngredientModels[static_cast<int>(type)];
 }
 const char* kPlayerModelPath = "obj/imported/spongebob-squarepants/spongebob_bind.obj";
@@ -238,7 +240,7 @@ void PlayScene::Exit() {
     pendingCupAccessory.reset();
     pendingTray = false;
     pendingCup = false;
-    pendingFryBag = false;
+    pendingFryBag = nullptr;
     pendingPlate = false;
     customerManager.customers.clear(); // 손님 메시(GL 버퍼)는 컨텍스트가 살아 있을 때 지운다
     squidward.Unload();
@@ -636,6 +638,7 @@ void PlayScene::SetupCollisions() {
         addBoxCollision(glm::vec3(i < 4 ? kBoxLeftX : kBoxRightX, kFloorY, kBoxFirstZ + (i % 4) * kBoxSpacingZ));
     }
     addBoxCollision(kCoralBoxPosition);
+    addBoxCollision(kPotatoBoxPosition);
     player.SetCollisionWorld(&collisions);
 }
 
@@ -744,8 +747,8 @@ void PlayScene::Update(float deltaTime) {
         pendingCup = false;
     }
     if (pendingFryBag) {
-        DispenseFryBag();
-        pendingFryBag = false;
+        DispenseFryBag(pendingFryBag);
+        pendingFryBag = nullptr;
     }
     if (pendingCupAccessory) {
         DispenseCupAccessory(*pendingCupAccessory);
@@ -768,7 +771,12 @@ void PlayScene::SetupTrayStack() {
     }
     // 창고 문 오른쪽 탁자의 윗면 중앙, OBJ 원본 좌표 기준.
     const glm::mat4 base = glm::translate(glm::mat4(1.0f), MapToWorld(kTrayStackPosition));
-    interactions.Add(std::make_unique<TrayStack>(std::move(tray), base, [this] { pendingTray = true; }));
+    auto stack = std::make_unique<TrayStack>(std::move(tray), base, [this] { pendingTray = true; });
+    stack->SetReturnFilter([](const PickupObject& item) { // 아무것도 안 올린 쟁반만 도로 넣는다
+        const auto* tray = dynamic_cast<const TrayPickup*>(&item);
+        return tray && !tray->GetCup() && !tray->GetFryBag() && !tray->GetPlate();
+    });
+    interactions.Add(std::move(stack));
 }
 
 void PlayScene::DispenseTray() {
@@ -808,16 +816,28 @@ void PlayScene::SetupDrinkShelf() {
             base = glm::translate(base, glm::vec3(0.0f, 0.007f, 0.0f));
             base = glm::rotate(base, glm::radians(90.0f), glm::vec3(1, 0, 0));
         }
-        interactions.Add(std::make_unique<TrayStack>(std::move(model), base,
+        auto stack = std::make_unique<TrayStack>(std::move(model), base,
             [this, type] { pendingCupAccessory = type; }, isLid ? 5 : 4,
-            isLid ? 0.012f : 0.022f, isLid ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
+            isLid ? 0.012f : 0.022f, isLid ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0));
+        stack->SetReturnFilter([type](const PickupObject& item) {
+            const auto* accessory = dynamic_cast<const CupAccessoryPickup*>(&item);
+            return accessory && accessory->GetType() == type;
+        });
+        interactions.Add(std::move(stack));
     }
-    auto bags = std::make_unique<Model>();
-    if (bags->LoadObj(kFryBagPath)) {
+    // 빈 컵 더미는 뚜껑과 빨대 사이에 둔다
+    auto cup = std::make_unique<Model>();
+    if (cup->LoadObj(kCupPath)) {
         const glm::vec3 top(drinkShelfMatrix * glm::vec4(0.18f, 4.36f, -0.47f, 1.0f));
-        const glm::mat4 base = glm::translate(glm::mat4(1.0f), top);
-        interactions.Add(std::make_unique<TrayStack>(std::move(bags), base,
-            [this] { pendingFryBag = true; }, 4, 0.019f));
+        auto stack = std::make_unique<CupStack>(std::move(cup), glm::translate(glm::mat4(1.0f), top),
+            [this] { pendingCup = true; });
+        stack->SetReturnFilter([](const PickupObject& item) { // 콜라를 따르지 않은 빈 컵만
+            const auto* cup = dynamic_cast<const CupPickup*>(&item);
+            return cup && !cup->HasCola();
+        });
+        interactions.Add(std::move(stack));
+    } else {
+        std::cerr << "[PlayScene] 컵 모델을 불러오지 못했습니다.\n";
     }
 }
 
@@ -856,10 +876,10 @@ void PlayScene::SetupCoralFryer() {
     }
 }
 
-void PlayScene::DispenseFryBag() {
+void PlayScene::DispenseFryBag(const char* path) {
     if (player.heldObject) return;
     auto model = std::make_unique<Model>();
-    if (!model->LoadObj(kFryBagPath)) return;
+    if (!model->LoadObj(path)) return;
 
     auto bag = std::make_unique<FryBag>(std::move(model));
     bag->OnInteract(player);
@@ -880,13 +900,21 @@ void PlayScene::DispenseCupAccessory(CupAccessory type) {
 }
 
 void PlayScene::SetupCupStack() {
-    auto cup = std::make_unique<Model>();
-    if (!cup->LoadObj(kCupPath)) {
-        std::cerr << "[PlayScene] 컵 모델을 불러오지 못했습니다.\n";
-        return;
-    }
-    const glm::mat4 base = glm::translate(glm::mat4(1.0f), MapToWorld(kCupStackPosition));
-    interactions.Add(std::make_unique<CupStack>(std::move(cup), base, [this] { pendingCup = true; }));
+    // 창고 문 옆 궤짝 위, 트레이 왼쪽에 감자튀김 봉투 더미를 둔다 (컵 더미는 음료 선반에 있다)
+    // 그 오른쪽에는 산호 튀김 상자 더미를 둔다
+    const auto addBagStack = [&](const char* path, const glm::vec3& position) {
+        auto bags = std::make_unique<Model>();
+        if (!bags->LoadObj(path)) return;
+        const glm::mat4 base = glm::translate(glm::mat4(1.0f), MapToWorld(position));
+        auto stack = std::make_unique<TrayStack>(std::move(bags), base, [this, path] { pendingFryBag = path; }, 4, 0.019f);
+        stack->SetReturnFilter([](const PickupObject& item) { // 빈 봉투만
+            const auto* bag = dynamic_cast<const FryBag*>(&item);
+            return bag && bag->CanFill();
+        });
+        interactions.Add(std::move(stack));
+    };
+    addBagStack(kFryBagPath, kFryBagStackPosition);
+    addBagStack(kCoralBagPath, kCoralBagStackPosition);
 }
 
 void PlayScene::DispenseCup() {
@@ -909,8 +937,12 @@ void PlayScene::SetupPlateStack() {
 
     const glm::mat4 base = glm::translate(glm::mat4(1.0f),
         MapToWorld(kPlateStackPosition) - glm::vec3(0.0f, plate->GetBoundsMin().y, 0.0f));
-    interactions.Add(std::make_unique<TrayStack>(std::move(plate), base,
-        [this] { pendingPlate = true; }, 4, 0.024f));
+    auto stack = std::make_unique<TrayStack>(std::move(plate), base, [this] { pendingPlate = true; }, 4, 0.024f);
+    stack->SetReturnFilter([](const PickupObject& item) { // 아무것도 안 올린 접시만
+        const auto* plate = dynamic_cast<const PlatePickup*>(&item);
+        return plate && !plate->IsBunBase() && plate->GetBurgerData().IsEmpty();
+    });
+    interactions.Add(std::move(stack));
 }
 
 void PlayScene::DispensePlate() {
@@ -936,10 +968,15 @@ void PlayScene::SetupIngredientBoxes() {
         interactions.Add(std::make_unique<IngredientBox>(type, position, ingredientBoxMesh.get(), contentsTexture,
             [this](IngredientType selected) { pendingBundle = selected; }));
     }
-    Texture* coralTexture = ResourceManager::Get().GetTexture("obj/props/coral-fryer/coral-box.png");
-    const glm::vec3 coralBox = MapToWorld(kCoralBoxPosition) + glm::vec3(0, 0.25f, 0);
-    interactions.Add(std::make_unique<IngredientBox>(IngredientType::Coral, coralBox, ingredientBoxMesh.get(),
-        coralTexture, [this](IngredientType selected) { pendingBundle = selected; }));
+    // 튀김 재료 상자: 산호와 감자를 나란히 둔다
+    // 튀김 재료 상자: 창고에 산호와 감자 상자를 둔다
+    const auto addFryBox = [&](IngredientType type, const glm::vec3& position, const char* texture, float size) {
+        interactions.Add(std::make_unique<IngredientBox>(type, MapToWorld(position) + glm::vec3(0, 0.25f * size, 0),
+            ingredientBoxMesh.get(), ResourceManager::Get().GetTexture(texture),
+            [this](IngredientType selected) { pendingBundle = selected; }, size));
+    };
+    addFryBox(IngredientType::Coral, kCoralBoxPosition, "obj/props/coral-fryer/coral-box.png", 1.0f);
+    addFryBox(IngredientType::Potato, kPotatoBoxPosition, "obj/props/coral-fryer/fries-box.png", 1.0f);
 }
 
 void PlayScene::DispenseIngredient(IngredientType type) {
@@ -950,7 +987,8 @@ void PlayScene::DispenseIngredient(IngredientType type) {
         return;
     }
     std::unique_ptr<PickupObject> ingredient;
-    if (type == IngredientType::Coral) ingredient = std::make_unique<CoralPickup>(std::move(model));
+    if (type == IngredientType::Coral || type == IngredientType::Potato)
+        ingredient = std::make_unique<CoralPickup>(std::move(model), type);
     // 아랫번은 접시 없이도 그 위에 재료를 쌓을 수 있는 받침이 된다.
     else if (type == IngredientType::Bottom_Bun) ingredient = PlatePickup::MakeBottomBun(std::move(model));
     else ingredient = std::make_unique<IngredientPickup>(type, std::move(model));
@@ -1261,7 +1299,7 @@ void PlayScene::UpdateCapture(float deltaTime) {
         return;
     }
     if (kitchenCapture) {
-        struct KitchenShot { glm::vec2 feet; float yaw; const char* name; bool doorsOpen = false; };
+        struct KitchenShot { glm::vec2 feet; float yaw; const char* name; bool doorsOpen = false; float pitch = 0.0f; };
         static const KitchenShot kShots[] = {
             { { -2590.0f, 2613.0f }, 0.0f, "kitchen_to_office" },   // 사장실 문 쪽을 본다 (+x)
             { { -2572.0f, 2605.8f }, 90.0f, "kitchen_to_storage" }, // 그릴 앞에서 창고 문 쪽
@@ -1272,6 +1310,8 @@ void PlayScene::UpdateCapture(float deltaTime) {
             { { -2590.0f, 2609.0f }, 270.0f, "hall_door_open", true },
             { { -2578.0f, 2639.0f }, 250.0f, "storage_door_inside" },  // 창고 안에서 창고 문과 문틀을 비스듬히
             { { -2578.0f, 2639.0f }, 250.0f, "storage_door_inside_open", true },
+            { { -2570.5f, 2609.2f }, 270.0f, "fryer", false, -38.0f }, // 튀김기 앞에서 내려다보며 바구니·기름을 본다
+            { { -2570.5f, 2609.2f }, 270.0f, "fryer_loaded", false, -38.0f }, // 바구니에 산호·감자를 넣은 채로
         };
         if (captureShot >= std::size(kShots)) {
             if (sceneManager) sceneManager->RequestQuit();
@@ -1281,7 +1321,19 @@ void PlayScene::UpdateCapture(float deltaTime) {
         if (captureTimer == 0.0f) {
             player.SetView(Player::View::FirstPerson);
             player.Spawn(MapToWorld(glm::vec3(shot.feet.x, kFloorY, shot.feet.y)), shot.yaw);
+            player.camera.pitch = shot.pitch;
             for (Door* door : swingDoors) if (door) door->SetOpen(shot.doorsOpen);
+            if (std::string_view(shot.name) == "fryer_loaded") { // 왼쪽 바구니엔 산호, 오른쪽엔 감자
+                int index = 0;
+                for (const auto& object : interactions.Objects()) {
+                    auto* fryer = dynamic_cast<Fryer*>(object.get());
+                    if (!fryer || !fryer->GetBasket()) continue;
+                    const IngredientType type = index++ == 0 ? IngredientType::Coral : IngredientType::Potato;
+                    auto model = std::make_shared<Model>();
+                    if (!model->LoadObj(IngredientModelPath(type))) continue;
+                    const_cast<FryerBasket*>(fryer->GetBasket())->LoadCoral(model, type);
+                }
+            }
         }
         captureTimer += deltaTime;
         if (captureTimer >= 0.8f) {
@@ -1483,8 +1535,18 @@ void PlayScene::DrawGrillTimers(ShaderManager& shaders, const glm::mat4& view) {
     const glm::vec3 cameraRight(view[0][0], view[1][0], view[2][0]);
     bool started = false;
     for (const auto& object : interactions.Objects()) {
-        const auto* patty = dynamic_cast<const IngredientPickup*>(object.get());
-        if (!patty || !patty->IsOnGrill() || patty->GetType() != IngredientType::Patty) continue;
+        // 불판 위 패티와 기름에 잠긴 튀김기 뜰채의 감자튀김에 같은 바를 띄운다
+        const PickupObject* cooking = nullptr;
+        const Ingredient* cookingIngredient = nullptr;
+        if (const auto* patty = dynamic_cast<const IngredientPickup*>(object.get());
+            patty && patty->IsOnGrill() && patty->GetType() == IngredientType::Patty) {
+            cooking = patty;
+            cookingIngredient = &patty->GetIngredient();
+        } else if (const auto* basket = dynamic_cast<const FryerBasket*>(object.get())) {
+            cookingIngredient = basket->GetFryingIngredient();
+            if (cookingIngredient) cooking = basket;
+        }
+        if (!cooking) continue;
         if (!started) {
             shaders.SetBool("uUnlit", true);
             shaders.SetBool("uUseTexture", false);
@@ -1492,7 +1554,7 @@ void PlayScene::DrawGrillTimers(ShaderManager& shaders, const glm::mat4& view) {
             shaders.SetFloat("uFillTop", 1.0f);
             started = true;
         }
-        const Ingredient& ingredient = patty->GetIngredient();
+        const Ingredient& ingredient = *cookingIngredient;
         const float cookTime = ingredient.GetCookTime();
         const CookState state = ingredient.GetCookState().value_or(CookState::Raw);
         float fill = 1.0f;
@@ -1508,9 +1570,11 @@ void PlayScene::DrawGrillTimers(ShaderManager& shaders, const glm::mat4& view) {
         }
 
         // 집기용 범위(GetWorldCollider)는 위아래로 넉넉히 키워 두었으니 실제 모델 범위로 윗면을 잡는다
-        const Collider bounds = Collider::FromLocalBounds(patty->GetModel().GetBoundsMin(),
-                                                          patty->GetModel().GetBoundsMax(), patty->GetMatrix());
-        const glm::vec3 center((bounds.min.x + bounds.max.x) * 0.5f, bounds.max.y + kGrillBarGap,
+        const Collider bounds = Collider::FromLocalBounds(cooking->GetModel().GetBoundsMin(),
+                                                          cooking->GetModel().GetBoundsMax(), cooking->GetMatrix());
+        float top = bounds.max.y;
+        if (const auto* basket = dynamic_cast<const FryerBasket*>(cooking)) top = std::max(top, basket->GetContentsTopY());
+        const glm::vec3 center((bounds.min.x + bounds.max.x) * 0.5f, top + kGrillBarGap,
                                (bounds.min.z + bounds.max.z) * 0.5f);
         const glm::vec3 offset = cameraPosition - center;
         if (glm::length(offset) < 1e-4f) continue;

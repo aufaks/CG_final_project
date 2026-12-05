@@ -182,6 +182,7 @@
     <ClCompile Include="Object\Collider.cpp" />
     <ClCompile Include="Object\Door.cpp" />
     <ClCompile Include="Object\Object.cpp" />
+    <ClCompile Include="Cooking\IngredientBox.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Core\GL.h" />

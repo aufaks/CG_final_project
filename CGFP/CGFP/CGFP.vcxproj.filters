@@ -126,6 +126,9 @@
     <ClCompile Include="Object\Object.cpp">
       <Filter>오브젝트</Filter>
     </ClCompile>
+    <ClCompile Include="Cooking\IngredientBox.cpp">
+      <Filter>요리</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Core\GL.h">

@@ -100,7 +100,7 @@ public:
     }
 
 private:
-    static constexpr size_t kTypeCount = static_cast<size_t>(IngredientType::Coral) + 1;
+    static constexpr size_t kTypeCount = static_cast<size_t>(IngredientType::Potato) + 1;
 
     const Model* GetModel(IngredientType type) {
         const size_t index = static_cast<size_t>(type);
@@ -124,6 +124,7 @@ private:
             "Tomato.obj", "Onion.obj", "KetchupPoured.obj", "MustardPoured.obj", "TopBun.obj"
         };
         if (type == IngredientType::Coral) return "obj/props/coral-fryer/coral.obj";
+        if (type == IngredientType::Potato) return "obj/props/coral-fryer/fries.obj";
         return std::string("obj/imported/burger-ingredients/") + kFiles[static_cast<int>(type)];
     }
 

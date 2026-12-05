@@ -126,11 +126,11 @@ private:
 class IngredientBox : public InteractableObject {
 public:
     IngredientBox(IngredientType ingredient, const glm::vec3& position, Mesh* boxMesh, Texture* contentsTexture,
-                  std::function<void(IngredientType)> dispense)
-        : type(ingredient), contentsTexture(contentsTexture), dispense(std::move(dispense)) {
+                  std::function<void(IngredientType)> dispense, float size = 1.0f)
+        : type(ingredient), contentsTexture(contentsTexture), dispense(std::move(dispense)), size(size) {
         mesh = boxMesh;
         transform.position = position;
-        transform.scale = glm::vec3(0.52f, 0.50f, 0.52f);
+        transform.scale = glm::vec3(0.52f, 0.50f, 0.52f) * size; // size: 탁자 위에 놓는 작은 상자
         color = glm::vec3(0.61f, 0.48f, 0.24f);
         preview = CreateIngredientShape(type);
     }
@@ -147,7 +147,7 @@ public:
         case IngredientType::Top_Bun: tile = 7; break;
         default: break;
         }
-        const bool fullTexture = type == IngredientType::Coral;
+        const bool fullTexture = type == IngredientType::Coral || type == IngredientType::Potato;
         const float u0 = fullTexture ? 0.0f : (tile % 4) * 0.25f + 0.002f;
         const float u1 = fullTexture ? 1.0f : (tile % 4 + 1) * 0.25f - 0.002f;
         const float v0 = fullTexture ? 0.0f : (tile < 4 ? 0.502f : 0.002f);
@@ -194,6 +194,9 @@ public:
     }
     bool CanPrimaryInteract() const override { return static_cast<bool>(dispense); }
     void OnPrimaryInteract(Player&) override { if (dispense) dispense(type); }
+    // 같은 재료 묶음을 들고 클릭하면 상자에 도로 넣는다 (IngredientBox.cpp)
+    bool CanReceiveItem(const PickupObject& item) const override;
+    bool ReceiveItem(Player& player, PickupObject& item) override;
     IngredientType GetType() const { return type; }
     void DrawPreview(ShaderManager& shaders) const {
         if (!preview || !contentsTexture) return;
@@ -201,8 +204,8 @@ public:
         shaders.SetFloat("uOpacity", 1.0f);
         shaders.SetVec3("uColor", glm::vec3(1.0f));
         contentsTexture->Bind(0);
-        shaders.SetMat4("uModel", glm::translate(glm::mat4(1.0f),
-            transform.position + glm::vec3(0, 0.235f, 0)));
+        shaders.SetMat4("uModel", glm::scale(glm::translate(glm::mat4(1.0f),
+            transform.position + glm::vec3(0, 0.235f * size, 0)), glm::vec3(size)));
         preview->Draw();
     }
 private:
@@ -210,4 +213,5 @@ private:
     std::unique_ptr<Mesh> preview;
     Texture* contentsTexture = nullptr; // ResourceManager가 소유한다.
     std::function<void(IngredientType)> dispense;
+    float size = 1.0f;
 };

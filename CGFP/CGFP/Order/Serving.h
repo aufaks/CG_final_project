@@ -37,7 +37,8 @@ inline int IngredientPrice(IngredientType type) {
     case IngredientType::Onion:
     case IngredientType::Ketchup:
     case IngredientType::Mustard: return 1;
-    case IngredientType::Coral: return 0; // 버거 재료가 아니다
+    case IngredientType::Coral:
+    case IngredientType::Potato: return 0; // 버거 재료가 아니다
     }
     return 0;
 }

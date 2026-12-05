@@ -20,6 +20,15 @@ public:
     }
     bool CanPrimaryInteract() const override { return static_cast<bool>(dispense); }
     void OnPrimaryInteract(Player&) override { if (dispense) dispense(); }
+    // 이 더미에서 꺼낸 것과 같은 빈 물건을 들고 좌클릭하면 도로 넣는다
+    void SetReturnFilter(std::function<bool(const PickupObject&)> filter) { accepts = std::move(filter); }
+    bool CanReceiveItem(const PickupObject& item) const override { return accepts && accepts(item); }
+    bool ReceiveItem(Player& player, PickupObject& item) override {
+        if (!CanReceiveItem(item)) return false;
+        if (player.heldObject == &item) player.heldObject = nullptr;
+        item.Destroy();
+        return true;
+    }
     const Model& GetModel() const { return *tray; }
     const glm::mat4& GetMatrix() const { return base; }
     void Draw(ShaderManager& shaders, const glm::vec3& camera) const {
@@ -37,6 +46,7 @@ private:
     std::unique_ptr<Model> tray;
     glm::mat4 base{1.0f};
     std::function<void()> dispense;
+    std::function<bool(const PickupObject&)> accepts;
     int count;
     glm::vec3 layerStep;
 };

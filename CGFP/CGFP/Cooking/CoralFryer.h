@@ -5,10 +5,16 @@
 
 class FryerBasket;
 
+// 튀김기에 넣는 생 재료 낱개 (산호 또는 감자)
 class CoralPickup : public PickupObject {
 public:
-    explicit CoralPickup(std::unique_ptr<Model> model) : PickupObject(std::move(model), glm::mat4(1.0f)) {}
+    CoralPickup(std::unique_ptr<Model> model, IngredientType type = IngredientType::Coral)
+        : PickupObject(std::move(model), glm::mat4(1.0f)), type(type) {}
+    IngredientType GetType() const { return type; }
     void UpdateHeld(const Player& player) override { UpdateHeldFlatItem(player); }
+
+private:
+    IngredientType type;
 };
 
 struct CoralBatch {
@@ -20,8 +26,10 @@ struct CoralBatch {
         const auto state = GetState();
         if (state != CookState::Raw) {
             shaders.SetBool("uUsePrettyBurgerTint", true);
-            shaders.SetVec3("uPrettyBurgerTint", state == CookState::Cooked ?
-                glm::vec3(0.96f, 0.59f, 0.16f) : glm::vec3(0.19f, 0.10f, 0.07f));
+            const bool potato = ingredient.GetType() == IngredientType::Potato; // 익은 감자는 #D2AB50으로 보이게 (셰이더 밝기 0.964 보정)
+            const glm::vec3 cooked = potato ? glm::vec3(0.855f, 0.696f, 0.326f) : glm::vec3(0.96f, 0.59f, 0.16f);
+            const glm::vec3 burnt = potato ? glm::vec3(0.30f, 0.17f, 0.07f) : glm::vec3(0.19f, 0.10f, 0.07f);
+            shaders.SetVec3("uPrettyBurgerTint", state == CookState::Cooked ? cooked : burnt);
         }
         model->Draw(shaders, matrix, camera, opacity);
         if (state != CookState::Raw) shaders.SetBool("uUsePrettyBurgerTint", false);
@@ -92,11 +100,7 @@ public:
     }
 
     Collider GetWorldCollider() const override { return bounds; }
-    bool HasOil() const { return oilOn; }
-    void ToggleOil() {
-        oilOn = !oilOn;
-        UpdateSurfaceColor();
-    }
+    bool HasOil() const { return true; } // 전원 없이 기름은 늘 달궈져 있다
     const FryerBasket* GetBasket() const { return basket; }
     void Dock(FryerBasket& item) { basket = &item; }
     void Undock(const FryerBasket& item) { if (basket == &item) basket = nullptr; }
@@ -114,15 +118,13 @@ public:
 
 private:
     void UpdateSurfaceColor() {
-        if (surface) surface->SetColor(oilOn
-            ? glm::vec3(0.97f, 0.63f, 0.19f) : glm::vec3(0.19f, 0.22f, 0.23f));
+        if (surface) surface->SetColor(glm::vec3(0.97f, 0.63f, 0.19f));
     }
 
     Collider bounds;
     std::unique_ptr<Model> surface;
     glm::mat4 wellMatrix;
     FryerBasket* basket = nullptr;
-    bool oilOn = false;
 };
 
 class FryerBasket : public PickupObject {
@@ -136,8 +138,17 @@ public:
     std::optional<CookState> GetFryState() const {
         return coral ? std::optional<CookState>(coral->GetState()) : std::nullopt;
     }
-    void LoadCoral(std::shared_ptr<const Model> model) { coral = CoralBatch{std::move(model)}; }
+    void LoadCoral(std::shared_ptr<const Model> model, IngredientType type) {
+        coral = CoralBatch{std::move(model), Ingredient(type)};
+    }
     void Cook(float deltaTime) { if (coral) coral->ingredient.AdvanceCooking(deltaTime); }
+    // 튀김기에 걸려 기름에 잠겨 있는 동안만 튀김 재료를 돌려준다 (굽기 타이머 표시용)
+    const Ingredient* GetFryingIngredient() const;
+    // 뜰채에 담긴 튀김 맨 위의 월드 높이 (타이머 바를 그 위에 띄운다)
+    float GetContentsTopY() const {
+        const float top = coral ? 0.010f + coral->model->GetBoundsMax().y : GetModel().GetBoundsMax().y;
+        return (GetMatrix() * glm::vec4(0.0f, top, 0.0f, 1.0f)).y;
+    }
     bool CanFocus(const Player& player) const override { return !player.heldObject; }
     bool IntersectsPickingRay(const glm::vec3& origin, const glm::vec3& direction,
                               float distance, float& hit) const override {
@@ -146,9 +157,9 @@ public:
         // 거치 중인 원본 뜰채는 아래 밸브를 가리지 않도록 손잡이와 바구니를 따로 판정한다.
         const glm::mat4 matrix = GetMatrix();
         const Collider body = Collider::FromLocalBounds(glm::vec3(-0.114f, -0.012f, -0.172f),
-            glm::vec3(0.114f, 0.088f, 0.171f), matrix);
-        const Collider handle = Collider::FromLocalBounds(glm::vec3(-0.059f, 0.057f, 0.150f),
-            glm::vec3(0.058f, 0.085f, 0.334f), matrix);
+            glm::vec3(0.114f, 0.144f, 0.171f), matrix);
+        const Collider handle = Collider::FromLocalBounds(glm::vec3(-0.059f, 0.113f, 0.150f),
+            glm::vec3(0.058f, 0.141f, 0.334f), matrix);
         const bool hitBody = body.IntersectsRay(origin, direction, distance, hit);
         return handle.IntersectsRay(origin, direction, hitBody ? hit : distance, hit) || hitBody;
     }
@@ -173,6 +184,12 @@ public:
         if (!target || !CanUseOn(player, *target)) return;
         static_cast<FryBag*>(target)->Fill(std::move(*coral));
         coral.reset();
+    }
+    // 튀김이 담겨 있으면 쓰레기통에 튀김만 버리고 뜰채는 계속 든다
+    bool DiscardContents() override {
+        if (!coral) return false;
+        coral.reset();
+        return true;
     }
     void Discard() override {
         coral.reset();
@@ -208,14 +225,17 @@ inline bool Fryer::ReceiveItem(Player& player, PickupObject& item) {
     if (!CanReceiveItem(item)) return false;
     if (auto* returning = dynamic_cast<FryerBasket*>(&item)) returning->ReturnToFryer();
     else {
-        basket->LoadCoral(item.GetSharedModel());
+        basket->LoadCoral(item.GetSharedModel(), static_cast<const CoralPickup&>(item).GetType());
         item.Destroy();
     }
     player.heldObject = nullptr;
     return true;
 }
+inline const Ingredient* FryerBasket::GetFryingIngredient() const {
+    return coral && home && home->GetBasket() == this && home->HasOil() ? &coral->ingredient : nullptr;
+}
 inline void Fryer::Update(float deltaTime) {
-    if (oilOn && basket) basket->Cook(deltaTime);
+    if (basket) basket->Cook(deltaTime);
 }
 inline void Fryer::OnObjectRemoving(const InteractableObject* object) {
     if (basket == object) basket = nullptr;
@@ -230,12 +250,10 @@ public:
 
     Collider GetWorldCollider() const override { return bounds; }
     const Model& GetModel() const { return *model; }
-    glm::mat4 GetMatrix() const {
-        return fryer && fryer->HasOil() ? glm::rotate(matrix, glm::radians(90.0f), glm::vec3(0, 0, 1)) : matrix;
-    }
-    bool UsesInteractKey() const override { return true; }
-    bool CanFocus(const Player&) const override { return fryer != nullptr; }
-    void OnInteract(Player&) override { if (fryer) fryer->ToggleOil(); }
+    glm::mat4 GetMatrix() const { return matrix; }
+    // 튀김기 전원 기능을 없애서 밸브는 장식으로만 남는다
+    bool CanFocus(const Player&) const override { return false; }
+    void OnInteract(Player&) override {}
     void OnObjectRemoving(const InteractableObject* object) override { if (fryer == object) fryer = nullptr; }
 
 private:

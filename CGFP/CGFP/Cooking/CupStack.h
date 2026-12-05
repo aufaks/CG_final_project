@@ -90,6 +90,16 @@ public:
         return glm::translate(tray->GetMatrix(), offset);
     }
 private:
+    static std::shared_ptr<const Model> BentStrawModel(std::shared_ptr<const Model> fallback) {
+        // 프로그램이 끝날 때 GL 컨텍스트가 먼저 사라질 수 있으니 일부러 해제하지 않는다.
+        static const std::shared_ptr<const Model> bent = []() -> std::shared_ptr<const Model> {
+            auto* model = new Model();
+            if (model->LoadObj("obj/props/coke/cup-straw-bent.obj")) return {model, [](const Model*) {}};
+            delete model;
+            return nullptr;
+        }();
+        return bent ? bent : std::move(fallback);
+    }
     glm::mat4 RestOrientation() const override {
         return glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0, 0, 1));
     }
@@ -120,8 +130,8 @@ inline bool CupPickup::CanReceiveItem(const PickupObject& item) const {
 inline bool CupPickup::ReceiveItem(Player& player, PickupObject& item) {
     if (!CanReceiveItem(item)) return false;
     const auto& accessory = static_cast<const CupAccessoryPickup&>(item);
-    auto& installed = accessory.GetType() == CupAccessory::Lid ? lid : straw;
-    installed = item.GetSharedModel();
+    if (accessory.GetType() == CupAccessory::Lid) lid = item.GetSharedModel();
+    else straw = BentStrawModel(item.GetSharedModel()); // 꽂으면 주름 부분이 접힌다
     item.Destroy();
     player.heldObject = nullptr;
     return true;

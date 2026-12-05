@@ -33,7 +33,10 @@ public:
     // 같은 종류의 낱개 재료를 들고 클릭하면 다시 넣는다 (최대 10개). 익히거나 탄 재료는 받지 않는다.
     bool CanReceiveItem(const PickupObject& item) const override {
         if (count >= kCapacity) return false;
-        if (type == IngredientType::Coral) return dynamic_cast<const CoralPickup*>(&item) != nullptr;
+        if (type == IngredientType::Coral || type == IngredientType::Potato) {
+            const auto* fry = dynamic_cast<const CoralPickup*>(&item);
+            return fry && fry->GetType() == type;
+        }
         if (const auto* bun = dynamic_cast<const PlatePickup*>(&item))
             return type == IngredientType::Bottom_Bun && bun->IsBareBun() && !bun->GetSupport();
         const auto* ingredient = dynamic_cast<const IngredientPickup*>(&item);

@@ -27,7 +27,8 @@ public:
     }
 
 private:
-    bool IsCookable() const { return type == IngredientType::Patty || type == IngredientType::Coral; }
+    bool IsCookable() const { return type == IngredientType::Patty || type == IngredientType::Coral ||
+                                     type == IngredientType::Potato; }
     IngredientType type;
     float cookTime = 0.0f;
     CookState cookState = CookState::Raw;

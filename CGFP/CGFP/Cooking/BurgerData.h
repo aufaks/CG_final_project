@@ -55,7 +55,7 @@ public:
     // 순서까지 같으면 MatchesRecipe도 참이다 (팁 기준)
     bool HasRecipeIngredients(const Recipe& recipe) const {
         if (recipe.ingredients.empty() && recipe.ketchup + recipe.mustard == 0) return false;
-        constexpr std::size_t kTypes = static_cast<std::size_t>(IngredientType::Coral) + 1;
+        constexpr std::size_t kTypes = static_cast<std::size_t>(IngredientType::Potato) + 1;
         int counts[kTypes] = {};
         for (IngredientType type : recipe.ingredients) ++counts[static_cast<std::size_t>(type)];
         counts[static_cast<std::size_t>(IngredientType::Ketchup)] += recipe.ketchup;
