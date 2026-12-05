@@ -56,9 +56,9 @@ const glm::vec3 kHatBase(0.0f, 1.64f, -0.03f);
 constexpr float kHatHeight = 0.72f;
 constexpr float kGripHandleOut = 0.12f; // 손잡이 끝이 주먹 뒤로 나오는 길이 (뒤집개 길이 대비)
 // 손잡이 중심을 주먹 구멍으로 옮기는 거리 (키 대비). Blender에서 HoldSpatula 주먹의 손가락 정점 중심을 재서 맞춘 값
-constexpr float kGripSide = 0.010f;     // side 방향
-constexpr float kGripAlong = 0.020f;    // 뒤집개 축(약지 → 검지) 방향
-constexpr float kGripNormal = 0.005f;   // normal 방향
+constexpr float kGripSide = -0.008f;    // side 방향 (-: 몸 쪽, 주먹 안으로)
+constexpr float kGripAlong = 0.0105f;   // 뒤집개 축(약지 → 검지) 방향
+constexpr float kGripNormal = 0.010f;   // normal 방향 (+: 손바닥 쪽, 주먹 안으로)
 // Mixamo 제자리 Walk를 1배속으로 틀 때 키 1 모델이 나아가야 하는 속도. 이동 속도에 맞춰 재생 속도를 바꾼다.
 constexpr float kWalkClipSpeedPerHeight = 1.2f;
 constexpr float kMinWalkClipRate = 0.6f;
@@ -255,11 +255,11 @@ void Player::AdjustArmPose(std::vector<NodePose>& pose) const {
         swing = glm::clamp(ahead / walkStride, -1.0f, 1.0f) * walkBlend;
     }
     const float outwardAngle = glm::radians(glm::mix(kArmOutwardAngle, kArmOutwardWalkAngle, walkBlend));
-    const bool holding = animator.GetClipName() == kHoldClip; // 쥐기 클립의 오른팔은 Blender에서 잡은 자세 그대로
+    // 쥐기 클립은 Idle과 같은 팔·손목에 오른손 손가락만 Blender에서 잡은 쥔 자세를 쓴다
+    const bool holding = animator.GetClipName() == kHoldClip;
     for (int side = 0; side < 2; ++side) {
         const ArmRig& arm = arms[side];
         if (arm.upper < 0 || arm.lower < 0) return;
-        if (side == 1 && holding) continue;
         const float outward = side == 0 ? 1.0f : -1.0f; // 왼팔은 +X, 오른팔은 -X 쪽이 바깥
         const float swingAngle = glm::radians(kArmWalkSwingAngle) * swing * (side == 0 ? 1.0f : -1.0f);
         // 아래로 늘어진 방향(바깥쪽 outwardAngle)을 X축 둘레로 swingAngle만큼 앞(+Z)으로 돌린 방향
@@ -268,8 +268,9 @@ void Player::AdjustArmPose(std::vector<NodePose>& pose) const {
         // 소매와 팔을 같은 방향으로 (일직선). 각 뼈의 바인드 자세에서 출발해 돌린다
         setGlobalRotation(arm.upper, rotationBetween(arm.upperRest[1], direction) * arm.upperRest);
         setGlobalRotation(arm.lower, rotationBetween(arm.lowerRest[1], direction) * arm.lowerRest);
-        // (3) 손목·손가락은 바인드 자세 그대로
-        for (int node : arm.keepRest) pose[node].rotation = skinned->GetRestPose()[node].rotation;
+        // (3) 손목·손가락은 바인드 자세 그대로. 쥐기 클립의 오른손은 손목만 (keepRest의 첫 항목이 Hand)
+        const size_t keepCount = side == 1 && holding ? 1 : arm.keepRest.size();
+        for (size_t i = 0; i < keepCount; ++i) pose[arm.keepRest[i]].rotation = skinned->GetRestPose()[arm.keepRest[i]].rotation;
     }
 }
 

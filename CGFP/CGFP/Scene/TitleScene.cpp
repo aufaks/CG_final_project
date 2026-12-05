@@ -4,6 +4,8 @@
 #include "Core/GL.h"
 #include "Core/InputManager.h"
 #include "Core/SoundManager.h"
+#include "Render/ResourceManager.h"
+#include "Render/Texture.h"
 #include "Render/TextTexture.h"
 #include "Scene/PlayScene.h"
 #include "Scene/SceneManager.h"
@@ -42,9 +44,10 @@ const glm::vec4 kStartButtonRect(115.0f, 370.0f, 420.0f, 100.0f);    // 이미�
 const glm::vec4 kSettingsButtonRect(150.0f, 485.0f, 350.0f, 75.0f);  // 이미지(700x150)와 같은 비율
 const glm::vec4 kQuitButtonRect(150.0f, 572.0f, 350.0f, 75.0f);
 const glm::vec4 kStartButtonColor(1.0f, 1.0f, 1.0f, 1.0f);
-// 게임 로고 (tools/make_title_logo.py가 만든다). 버튼 위 왼쪽 빈 하늘에 놓는다
+// 게임 로고 (tools/cut_title_logo.py가 원본 그림의 배경을 지워 만든다). 버튼 위 왼쪽 빈 하늘에 놓는다
 const char* kLogoPath = "ui/title_logo.png";
-const glm::vec4 kLogoRect(40.0f, 18.0f, 640.0f, 320.0f); // 이미지(1510x755)와 같은 비율
+// 로고 칸 (x, 위, 최대 가로, 최대 세로). 그림 비율은 텍스처 크기에서 읽어, 이 칸 안에 비율을 지킨 채 가로 가운데·위쪽에 맞춘다
+const glm::vec4 kLogoBox(40.0f, 24.0f, 640.0f, 335.0f);
 // 설정 창 (1280x720 기준, 화면 가운데)
 constexpr float kPopupWidth = 760.0f, kPopupHeight = 440.0f, kPopupTop = 140.0f;
 constexpr float kSliderX = 290.0f, kSliderWidth = 320.0f, kSliderHeight = 28.0f; // kSliderX: 창 왼쪽 끝에서부터
@@ -235,8 +238,14 @@ void TitleScene::Render() {
     if (!choosingSlot) {
         const float scale = static_cast<float>(height) / kReferenceHeight;
         const float xScale = static_cast<float>(width) / (kReferenceHeight * 16.0f / 9.0f); // 버튼과 같은 가로 맞춤
-        ui.DrawImage(kLogoPath, glm::vec4(kLogoRect.x * xScale, kLogoRect.y * scale, kLogoRect.z * scale,
-                                          kLogoRect.w * scale));
+        glm::vec2 logoSize(kLogoBox.z, kLogoBox.w);
+        if (const Texture* logo = ResourceManager::Get().GetTexture(kLogoPath); logo && logo->GetHeight() > 0) {
+            const float aspect = static_cast<float>(logo->GetWidth()) / static_cast<float>(logo->GetHeight());
+            logoSize = aspect >= kLogoBox.z / kLogoBox.w ? glm::vec2(kLogoBox.z, kLogoBox.z / aspect)
+                                                         : glm::vec2(kLogoBox.w * aspect, kLogoBox.w);
+        }
+        const float logoCenterX = (kLogoBox.x + kLogoBox.z * 0.5f) * xScale; // 칸 가운데는 버튼처럼 가로 비율로 옮긴다
+        ui.DrawImage(kLogoPath, glm::vec4(logoCenterX - logoSize.x * scale * 0.5f, kLogoBox.y * scale, logoSize * scale));
         startButton.Draw(ui);
         settingsButton.Draw(ui);
         quitButton.Draw(ui);

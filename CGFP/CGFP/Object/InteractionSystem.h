@@ -43,6 +43,10 @@ public:
             : !player.heldObject && focused->CanPrimaryInteract();
         return canClick ? Hint::LeftClick : Hint::None;
     }
+    // 조준한 대상에 우클릭 상호작용이 가능하면 좌클릭 아이콘 옆에 우클릭 아이콘도 띄운다.
+    bool HasSecondaryHint(const Player& player) const {
+        return focused && !focused->IsDestroyed() && focused->CanFocus(player) && focused->CanSecondaryInteract(player);
+    }
     const std::vector<std::unique_ptr<InteractableObject>>& Objects() const { return objects; }
     void Update(Player& player, bool active, float distance, const std::vector<Collider>& walls = {}) {
         RemoveDestroyed(player);
@@ -101,6 +105,9 @@ public:
                     SoundManager::PlaySFX("pickup", 0.7f, 0.08f);
                 }
             }
+        } else if (InputManager::GetMouseButtonDown(GLFW_MOUSE_BUTTON_RIGHT) && focused &&
+                 focused->CanSecondaryInteract(player)) {
+            focused->OnSecondaryInteract(player);
         }
         held = dynamic_cast<PickupObject*>(player.heldObject);
         if (held) held->UpdateHeld(player);

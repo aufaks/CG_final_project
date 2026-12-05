@@ -5,6 +5,7 @@
 #include "Core/SoundManager.h"
 #include "Core/InputManager.h"
 #include "Cooking/IngredientBox.h"
+#include "Cooking/IngredientBundle.h"
 #include "Cooking/Grill.h"
 #include "Cooking/TrayStack.h"
 #include "Cooking/CupStack.h"
@@ -25,6 +26,7 @@
 #include "Scene/TitleScene.h"
 
 #include <algorithm>
+#include <limits>
 #include <cstdio>
 #include <fstream>
 #include <cmath>
@@ -131,7 +133,17 @@ bool ContainsXZ(const Collider& box, const glm::vec3& point, float radius) {
 const glm::vec3 kClearColor(0.12f, 0.27f, 0.39f);
 const glm::vec3 kNightClearColor(0.015f, 0.035f, 0.085f);
 const glm::vec3 kLightDirection(-0.5f, -1.0f, -0.6f);
+
+SaveData LoadSlotOrDefault(int slot) {
+    SaveData data;
+    if (slot > 0 && !SaveManager::Load(slot, data)) data = SaveData{};
+    return data;
+}
 } // namespace
+
+PlayScene::PlayScene(int slot) : PlayScene(slot, LoadSlotOrDefault(slot)) {}
+
+PlayScene::PlayScene(int slot, const SaveData& saved) : PlayScene(slot, saved.day, Wallet(saved.money)) {}
 
 PlayScene::PlayScene(int slot, int day, Wallet carriedWallet)
     : saveSlot(slot), wallet(carriedWallet), openingBalance(wallet.GetBalance()) {
@@ -153,7 +165,8 @@ void PlayScene::Enter() {
     krabsLoaded = krabs.LoadModel(kKrabsGltfPath, kKrabsHeight);
     if (!krabsLoaded) std::cerr << "[PlayScene] 집게사장 모델(" << kKrabsGltfPath << ")이 없어 컷신에서 빠집니다.\n";
     krabs.visible = false; // 컷신에서만 나온다
-    if (saveSlot > 0 && !SaveManager::Load(saveSlot, saveData)) saveData = SaveData{};
+    saveData = LoadSlotOrDefault(saveSlot);
+    SaveDayStart(); // 새 날이 시작됐으니 바로 저장해 둔다 (정산 뒤 게임을 꺼도 다음 날부터 이어 한다)
     customersLoaded = customerManager.LoadModels();
     if (!customersLoaded) std::cerr << "[PlayScene] 손님 모델을 하나도 불러오지 못했습니다.\n";
     ui.Init();
@@ -162,11 +175,20 @@ void PlayScene::Enter() {
     char dir[512] = {};
     if (GetEnvironmentVariableA("CGFP_CAPTURE", dir, sizeof(dir)) > 0) captureDir = dir;
     cutsceneCapture = !captureDir.empty() && GetEnvironmentVariableA("CGFP_CAPTURE_CUTSCENE", nullptr, 0) > 0;
+    kitchenCapture = !captureDir.empty() && !cutsceneCapture && GetEnvironmentVariableA("CGFP_CAPTURE_KITCHEN", nullptr, 0) > 0;
     InputManager::SetCursorCaptured(captureDir.empty()); // 캡처 모드에선 마우스가 카메라를 돌리지 않게
 }
 
+// 날짜와 "그날 영업을 시작할 때의" 잔액을 저장한다. 영업 도중에 나가면 그날을 처음부터 다시 한다
+void PlayScene::SaveDayStart() {
+    if (saveSlot <= 0) return;
+    saveData.day = dayManager.day;
+    saveData.money = static_cast<int>(std::clamp<std::int64_t>(openingBalance, 0, (std::numeric_limits<int>::max)()));
+    SaveManager::Save(saveSlot, saveData);
+}
+
 void PlayScene::Exit() {
-    if (saveSlot > 0) SaveManager::Save(saveSlot, saveData); // 타이틀로 가거나 게임을 끌 때 저장한다
+    SaveDayStart(); // 타이틀로 가거나 게임을 끌 때 저장한다
     SoundManager::StopAllLoops();
     SoundManager::SetBGMDucked(false);
     InputManager::SetCursorCaptured(false);
@@ -177,6 +199,7 @@ void PlayScene::Exit() {
     interactions.Clear(player);
     ingredientBoxMesh.reset();
     pendingIngredient.reset();
+    pendingBundle.reset();
     pendingCupAccessory.reset();
     pendingTray = false;
     pendingCup = false;
@@ -194,6 +217,7 @@ void PlayScene::Exit() {
     ui.Release();
     sodaDispenser.reset();
     drinkShelf.reset();
+    prepTable.reset();
     map.reset();
 }
 
@@ -389,6 +413,7 @@ void PlayScene::LoadMap() {
     SetupTrayStack();
     SetupCupStack();
     SetupDrinkShelf();
+    SetupPrepTable();
     SetupCoralFryer();
     SetupPlateStack();
     // 그릴 본체와 조리 면의 위치는 집게리아 OBJ 원본 좌표를 사용한다.
@@ -560,6 +585,10 @@ void PlayScene::Update(float deltaTime) {
         DispenseIngredient(*pendingIngredient);
         pendingIngredient.reset();
     }
+    if (pendingBundle) {
+        DispenseBundle(*pendingBundle);
+        pendingBundle.reset();
+    }
     if (pendingTray) {
         DispenseTray();
         pendingTray = false;
@@ -644,6 +673,20 @@ void PlayScene::SetupDrinkShelf() {
         interactions.Add(std::make_unique<TrayStack>(std::move(bags), base,
             [this] { pendingFryBag = true; }, 4, 0.019f));
     }
+}
+
+void PlayScene::SetupPrepTable() {
+    auto table = std::make_unique<Model>();
+    if (!table->LoadObj("obj/props/prep-table/prep-table.obj")) {
+        std::cerr << "[PlayScene] 조리대 모델을 불러오지 못했습니다.\n";
+        return;
+    }
+    prepTableMatrix = glm::translate(mapMatrix, kPrepTablePosition);
+    const Collider bounds = Collider::FromLocalBounds(table->GetBoundsMin(), table->GetBoundsMax(), prepTableMatrix);
+    collisions.Add(bounds);
+    collisions.AddDropObstacle(bounds);
+    collisions.AddSupport(bounds); // 재료·쟁반을 위에 올려 둘 수 있다
+    prepTable = std::move(table);
 }
 
 void PlayScene::SetupCoralFryer() {
@@ -745,12 +788,12 @@ void PlayScene::SetupIngredientBoxes() {
         const glm::vec3 position = MapToWorld(glm::vec3(i < 4 ? kBoxLeftX : kBoxRightX,
                                                         kFloorY, kBoxFirstZ + (i % 4) * kBoxSpacingZ)) + glm::vec3(0, 0.25f, 0);
         interactions.Add(std::make_unique<IngredientBox>(type, position, ingredientBoxMesh.get(), contentsTexture,
-            [this](IngredientType selected) { pendingIngredient = selected; }));
+            [this](IngredientType selected) { pendingBundle = selected; }));
     }
     Texture* coralTexture = ResourceManager::Get().GetTexture("obj/props/coral-fryer/coral-box.png");
     const glm::vec3 coralBox = MapToWorld(kCoralBoxPosition) + glm::vec3(0, 0.25f, 0);
     interactions.Add(std::make_unique<IngredientBox>(IngredientType::Coral, coralBox, ingredientBoxMesh.get(),
-        coralTexture, [this](IngredientType selected) { pendingIngredient = selected; }));
+        coralTexture, [this](IngredientType selected) { pendingBundle = selected; }));
 }
 
 void PlayScene::DispenseIngredient(IngredientType type) {
@@ -767,6 +810,22 @@ void PlayScene::DispenseIngredient(IngredientType type) {
     ingredient->OnInteract(player);
     ingredient->UpdateHeld(player);
     interactions.Add(std::move(ingredient));
+}
+
+void PlayScene::DispenseBundle(IngredientType type) {
+    if (player.heldObject) return;
+    auto model = std::make_unique<Model>();
+    if (!model->LoadObj(IngredientModelPath(type))) {
+        std::cerr << "[PlayScene] 재료 모델을 불러오지 못했습니다.\n";
+        return;
+    }
+    // 우클릭으로 하나 꺼내면 낱개 재료를 손에 쥐여 준다 (다음 프레임에 DispenseIngredient).
+    auto bundle = std::make_unique<IngredientBundle>(type, std::move(model),
+        [this](IngredientType selected) { pendingIngredient = selected; });
+    SoundManager::PlaySFX("pickup", 0.7f, 0.08f);
+    bundle->OnInteract(player);
+    bundle->UpdateHeld(player);
+    interactions.Add(std::move(bundle));
 }
 
 void PlayScene::Render() {
@@ -824,6 +883,7 @@ void PlayScene::Render() {
     map->Draw(shaders, mapMatrix, camera.position);
     if (sodaDispenser) sodaDispenser->Draw(shaders, sodaDispenserMatrix, camera.position);
     if (drinkShelf) drinkShelf->Draw(shaders, drinkShelfMatrix, camera.position);
+    if (prepTable) prepTable->Draw(shaders, prepTableMatrix, camera.position);
     const bool holdingSpatula = spatulaPickup && player.heldObject == spatulaPickup;
     const Model* spatula = spatulaPickup ? &spatulaPickup->GetModel() : nullptr;
     const glm::mat4 spatulaMatrix = spatulaPickup ? spatulaPickup->GetMatrix() : glm::mat4(1.0f);
@@ -908,6 +968,7 @@ void PlayScene::Render() {
     const auto* focusedMaker = dynamic_cast<PrettyBurgerMaker*>(focusedObject);
     const auto* focusedFryer = dynamic_cast<Fryer*>(focusedObject);
     const auto* focusedValve = dynamic_cast<FryerValve*>(focusedObject);
+    const auto* focusedBundle = dynamic_cast<IngredientBundle*>(focusedObject);
     const bool outlineNozzle = focusedNozzle && sodaDispenser && focusedNozzle->CanFocus(player);
     const Mesh* outlineMesh = focusedDoor ? focusedDoor->GetOutlineMesh() : (focusedBox ? focusedBox->mesh : nullptr);
     const Model* outlineModel = focusedFryer ? map.get() :
@@ -930,6 +991,7 @@ void PlayScene::Render() {
         const auto drawOutlineGeometry = [&](const glm::mat4& matrix) {
             shaders.SetMat4("uModel", matrix);
             if (focusedStack) focusedStack->DrawGeometry(shaders, matrix);
+            else if (focusedBundle) focusedBundle->DrawGeometry(shaders, matrix);
             else if (outlineModel) outlineModel->DrawGeometry(outlineNozzle ? "ColaNozzle" : (focusedFryer ? "Frier1Mtl" : ""));
             else outlineMesh->Draw();
             if (const auto* plate = dynamic_cast<const PlatePickup*>(focusedPickup))
@@ -955,7 +1017,7 @@ void PlayScene::Render() {
         const glm::vec3 boundsMin = outlineModel ? outlineModel->GetBoundsMin() : outlineMesh->GetBoundsMin();
         const glm::vec3 boundsMax = outlineModel ? outlineModel->GetBoundsMax() : outlineMesh->GetBoundsMax();
         glm::vec3 center = (boundsMin + boundsMax) * 0.5f;
-        if (outlineNozzle || focusedFryer) {
+        if (outlineNozzle || focusedFryer || focusedBundle) {
             const Collider focusBounds = focusedObject->GetWorldCollider();
             const glm::vec3 worldCenter = (focusBounds.min + focusBounds.max) * 0.5f;
             center = glm::vec3(glm::inverse(outlinedMatrix) * glm::vec4(worldCenter, 1.0f));
@@ -1034,6 +1096,29 @@ void PlayScene::UpdateCapture(float deltaTime) {
         }
         return;
     }
+    if (kitchenCapture) {
+        struct KitchenShot { glm::vec2 feet; float yaw; const char* name; };
+        static const KitchenShot kShots[] = {
+            { { -2590.0f, 2613.0f }, 0.0f, "kitchen_to_office" },   // 사장실 문 쪽을 본다
+            { { -2572.0f, 2605.8f }, 90.0f, "kitchen_to_storage" }, // 그릴 앞에서 창고 문 쪽
+            { { -2560.5f, 2610.0f }, 140.0f, "kitchen_corner" },    // 사장실 문 옆에서 대각선으로
+        };
+        if (captureShot >= std::size(kShots)) {
+            if (sceneManager) sceneManager->RequestQuit();
+            return;
+        }
+        const KitchenShot& shot = kShots[captureShot];
+        if (captureTimer == 0.0f) {
+            player.SetView(Player::View::FirstPerson);
+            player.Spawn(MapToWorld(glm::vec3(shot.feet.x, kFloorY, shot.feet.y)), shot.yaw);
+        }
+        captureTimer += deltaTime;
+        if (captureTimer >= 0.6f) {
+            captureSaveThisFrame = true;
+            captureName = shot.name;
+        }
+        return;
+    }
     if (captureShot == 0 && captureTimer == 0.0f && player.debugClip.empty())
         player.Spawn(MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f)), kSpawnYaw); // 홀 가운데, 입구 쪽을 본다 (앞뒤가 트여 있다)
     if (captureShot >= std::size(kCaptureShots)) {
@@ -1073,6 +1158,7 @@ void PlayScene::SaveCapture(int width, int height) {
         return;
     }
     ++captureShot;
+    captureTimer = 0.0f;
     player.debugClip.clear(); // 다음 장면에서 클립을 처음부터 다시 튼다
 }
 
@@ -1097,11 +1183,33 @@ void PlayScene::DrawCrosshair(int width, int height) {
                           innerThickness, innerLength), glm::vec4(1.0f));
     if (!paused && InputManager::IsCursorCaptured()) {
         const auto hint = interactions.GetHint(player);
+        const auto* bundle = dynamic_cast<const IngredientBundle*>(interactions.Focused());
+        if (bundle && !bundle->CanFocus(player)) bundle = nullptr;
+        float nextX = centerX + 12.0f * scale; // 다음 아이콘·글자가 놓일 자리
+        // 아이콘 오른쪽에 그 클릭으로 다루는 개수를 적는다. 밝은 재료 위에서도 보이게 그림자를 먼저 그린다.
+        const auto drawCount = [&](int amount) {
+            const std::string text = std::to_string(amount);
+            const float textScale = 0.75f * scale;
+            const float textX = nextX + 1.0f * scale;
+            const float textY = centerY - 34.0f * scale + (28.0f - 28.0f * 0.75f) * 0.5f * scale;
+            ui.DrawHudText(text, textX + 2.0f * scale, textY + 2.0f * scale, textScale, glm::vec4(0, 0, 0, 0.75f));
+            ui.DrawHudText(text, textX, textY, textScale, glm::vec4(1.0f));
+            nextX += (21.0f * 0.75f * static_cast<float>(text.size()) + 10.0f) * scale;
+        };
         if (hint != InteractionSystem::Hint::None) {
             const char* icon = hint == InteractionSystem::Hint::InteractKey
                 ? "ui/interaction_key_e.png" : "ui/interaction_left_click.png";
-            ui.DrawImage(icon, glm::vec4(centerX + 12.0f * scale, centerY - 34.0f * scale,
-                28.0f * scale, 28.0f * scale));
+            ui.DrawImage(icon, glm::vec4(nextX, centerY - 34.0f * scale, 28.0f * scale, 28.0f * scale));
+            nextX += 30.0f * scale;
+            // 빈손 좌클릭은 묶음 통째로 들기이므로 남은 개수를 적는다. (재료를 들고 넣을 때는 1개)
+            if (bundle) drawCount(player.heldObject ? 1 : bundle->GetCount());
+        }
+        if (interactions.HasSecondaryHint(player)) {
+            // 좌클릭 그림을 좌우로 뒤집어 오른쪽 버튼이 칠해진 우클릭 아이콘으로 쓴다.
+            ui.DrawImageRegion("ui/interaction_left_click.png", glm::vec4(nextX, centerY - 34.0f * scale,
+                28.0f * scale, 28.0f * scale), glm::vec4(1.0f, 0.0f, -1.0f, 1.0f));
+            nextX += 30.0f * scale;
+            if (bundle) drawCount(1); // 우클릭은 하나씩 꺼낸다
         }
     }
     ui.End();

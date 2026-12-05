@@ -18,6 +18,9 @@ public:
     }
     virtual bool UsesInteractKey() const { return false; }
     virtual bool CanPrimaryInteract() const { return CanPickUp(); }
+    // 우클릭 상호작용 (예: 재료 묶음에서 하나 꺼내기)
+    virtual bool CanSecondaryInteract(const Player&) const { return false; }
+    virtual void OnSecondaryInteract(Player&) {}
     virtual bool CanReceiveItem(const PickupObject&) const { return false; }
     virtual bool ReceiveItem(Player&, PickupObject&) { return false; }
     // 삭제 직전 관리자가 호출해 다른 오브젝트를 가리키는 참조를 해제한다.

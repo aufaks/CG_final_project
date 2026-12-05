@@ -90,7 +90,7 @@ private:
     };
     ArmRig arms[2];                     // [0] 왼팔, [1] 오른팔
     int footNodes[2] = { -1, -1 };      // LeftFoot, RightFoot
-    // 쥐기 클립: 재생 중이면 오른팔·손은 클립 자세를 그대로 쓴다 (AdjustArmPose가 덮어쓰지 않는다)
+    // 쥐기 클립: 재생 중이면 팔·손목은 Idle과 같고, 오른손 손가락만 클립의 쥔 자세를 쓴다
     int gripNodes[7] = { -1, -1, -1, -1, -1, -1, -1 }; // RightHand, Index1, Middle1, Ring1, Index3, Middle3, Ring3
     int hatNode = -1;                   // 모자가 따라가는 Spine2 (스폰지밥은 몸통이 곧 머리)
     glm::mat4 hatNodeRestInverse{ 1.0f }; // 위 뼈의 바인드 자세 전역 행렬의 역행렬

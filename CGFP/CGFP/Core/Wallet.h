@@ -5,6 +5,9 @@
 
 class Wallet {
 public:
+    Wallet() = default;
+    explicit Wallet(std::int64_t startBalance) : balance(startBalance < 0 ? 0 : startBalance) {}
+
     std::int64_t GetBalance() const { return balance; }
     bool Add(std::int64_t amount) {
         if (amount <= 0 || amount > (std::numeric_limits<std::int64_t>::max)() - balance) return false;

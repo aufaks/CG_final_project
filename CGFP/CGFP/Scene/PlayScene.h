@@ -30,7 +30,10 @@ enum class CupAccessory;
 class PlayScene : public Scene {
 public:
     // slot: 세이브 슬롯 번호(1~3). 0이면 저장하지 않는다 (캡처 모드)
-    explicit PlayScene(int slot = 0, int day = DayManager::kFirstDay, Wallet carriedWallet = {});
+    // 슬롯만 주면 세이브 파일에 적힌 날짜와 잔액으로 시작한다
+    explicit PlayScene(int slot = 0);
+    // 정산 화면·날짜 이동처럼 이미 진행 중인 날짜와 지갑을 넘겨받을 때
+    PlayScene(int slot, int day, Wallet carriedWallet);
     void Enter() override;
     void Exit() override;
     void Update(float deltaTime) override;
@@ -48,6 +51,7 @@ private:
     void SetupTrayStack();
     void SetupCupStack();
     void SetupDrinkShelf();
+    void SetupPrepTable();
     void SetupCoralFryer();
     void SetupPlateStack();
     void SetupCollisions();
@@ -57,9 +61,12 @@ private:
     void DispenseFryBag();
     void DispensePlate();
     void DispenseIngredient(IngredientType type);
+    void DispenseBundle(IngredientType type); // 창고 상자에서 재료 10개 묶음을 꺼내 손에 든다
     glm::vec3 MapToWorld(const glm::vec3& objPosition) const; // 맵 OBJ 좌표 → 월드 좌표
     void DrawOrderTickets(int width, int height);
     void DrawShiftHud(int width, int height);
+    PlayScene(int slot, const SaveData& saved);
+    void SaveDayStart();
     void DrawCrosshair(int width, int height);
     // 점검용 캡처 모드: 환경 변수 CGFP_CAPTURE=<폴더>로 실행하면 플레이어를 앞·뒤에서 정해 둔 자세로 찍어
     // <폴더>/player_*.ppm으로 저장하고 종료한다 (팔 자세 같은 걸 실제 렌더링으로 확인할 때)
@@ -89,6 +96,7 @@ private:
     // 컷신 점검용 캡처: CGFP_CAPTURE=<폴더>와 CGFP_CAPTURE_CUTSCENE=1을 같이 주면 컷신을 고정 30fps로 돌리며
     // 정해 둔 시각마다 <폴더>/cutscene_NN.ppm으로 저장하고 종료한다
     bool cutsceneCapture = false;
+    bool kitchenCapture = false; // CGFP_CAPTURE_KITCHEN: 주방 배치를 1인칭으로 몇 장 찍는다
     size_t cutsceneCaptureIndex = 0;
     float cutsceneCaptureClock = 0.0f;
     float cutsceneHoldClock = 0.0f; // 대사 끝에서 기다린 시간 (캡처 모드에서 자동으로 넘길 때)
@@ -105,6 +113,8 @@ private:
     glm::mat4 sodaDispenserMatrix{1.0f};
     std::unique_ptr<Model> drinkShelf;
     glm::mat4 drinkShelfMatrix{1.0f};
+    std::unique_ptr<Model> prepTable; // 주방 가운데 조리대
+    glm::mat4 prepTableMatrix{1.0f};
     std::unique_ptr<Mesh> ingredientBoxMesh;
     glm::mat4 mapMatrix{ 1.0f };
     glm::vec3 mapCenter{ 0.0f };
@@ -128,6 +138,7 @@ private:
     InteractionSystem interactions;
     PickupObject* spatulaPickup = nullptr; // interactables가 소유하는 동안에만 유효
     std::optional<IngredientType> pendingIngredient;
+    std::optional<IngredientType> pendingBundle;
     bool pendingTray = false;
     bool pendingCup = false;
     bool pendingFryBag = false;

@@ -57,6 +57,8 @@ inline const glm::vec3 kWorktopCenter(-2582.825f,-122.712f,2602.755f);
 inline const glm::vec3 kPrettyBurgerMakerPosition(-2565.85f, kFloorY, 2603.40f);
 inline const glm::vec3 kDrinkShelfPosition(-2595.55f, kFloorY, 2612.7f);
 inline const glm::vec3 kSodaDispenserPosition(-2595.55f, kFloorY, 2618.4f);
+// 주방 가운데 길쭉한 조리대. 긴 쪽이 X(사장실 문 쪽)를 향한다. 모델 원점은 바닥 가운데
+inline const glm::vec3 kPrepTablePosition(-2572.0f, kFloorY, 2615.2f);
 inline const glm::vec3 kTrashBinPosition(-2595.25f, kFloorY, 2603.2f);
 inline const glm::vec3 kTrayStackPosition(-2591.13f,-121.72f,2627.5f);
 inline const glm::vec3 kPlateStackPosition(-2593.87f,-121.72f,2627.5f);
