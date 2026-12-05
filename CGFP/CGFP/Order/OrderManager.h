@@ -4,6 +4,7 @@
 #include "Core/SoundManager.h"
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <random>
 #include <vector>
@@ -67,28 +68,55 @@ public:
         return { IngredientType::Patty, IngredientType::Cheese, IngredientType::Pickle,
                  IngredientType::Onion, IngredientType::Tomato, IngredientType::Lettuce };
     }
-    static constexpr int kMaxPerFilling = 2; // 빵을 뺀 재료는 종류마다 2개까지
+    // 날짜별 주문 난이도: 빵 사이에 들어가는 속재료(패티 포함) 최대 개수와 한 종류를 몇 개까지 넣을 수 있는지
+    struct DayRule {
+        int maxFillings;
+        int maxPerFilling;
+    };
+    // 1일차 4개·중복 없음 → 7일차 8개·종류마다 2개까지
+    static DayRule GetDayRule(int day) {
+        static constexpr DayRule kRules[] = {
+            { 4, 1 }, // 1일차
+            { 5, 1 }, // 2일차
+            { 5, 2 }, // 3일차: 중복 시작
+            { 6, 2 }, // 4일차
+            { 6, 2 }, // 5일차
+            { 7, 2 }, // 6일차
+            { 8, 2 }, // 7일차
+        };
+        constexpr int count = static_cast<int>(std::size(kRules));
+        return kRules[std::clamp(day, 1, count) - 1];
+    }
 
-    // 손님이 고르는 버거: 아래 빵 + 패티(1~2) + 고른 속재료(종류마다 0~2개) + 위 빵. 순서는 AvailableFillings 순서로 고정.
+    // 손님이 고르는 버거: 아래 빵 + 패티(최소 1) + 고른 속재료 + 위 빵. 순서는 AvailableFillings 순서로 고정.
+    // 속재료 수는 1 ~ 그날 최대 개수 중에서 고르고, 한 종류는 그날 허용 개수까지만 넣는다.
     // 최소 구성은 아래 빵·패티·위 빵이다
     Recipe MakeRandomBurger() {
         Recipe recipe;
         recipe.name = "Order";
         recipe.unlocked = true;
-        std::vector<IngredientType> fillings;
-        std::uniform_real_distribution<float> chance(0.0f, 1.0f);
-        for (IngredientType type : AvailableFillings(day)) {
-            int count = 0;
-            if (type == IngredientType::Patty) {
-                count = chance(random) < 0.3f ? 2 : 1; // 패티는 반드시 하나, 가끔 더블
-            } else {
-                const float roll = chance(random);
-                count = roll < 0.45f ? 0 : (roll < 0.85f ? 1 : 2);
-            }
-            for (int i = 0; i < std::min(count, kMaxPerFilling); ++i) fillings.push_back(type);
+
+        const DayRule rule = GetDayRule(day);
+        const std::vector<IngredientType> available = AvailableFillings(day);
+        std::vector<int> counts(available.size(), 0);
+        const auto patty = std::find(available.begin(), available.end(), IngredientType::Patty);
+        if (patty != available.end()) counts[patty - available.begin()] = 1; // 패티는 반드시 하나
+
+        const int maxTotal = std::min(rule.maxFillings, static_cast<int>(available.size()) * rule.maxPerFilling);
+        const int target = std::uniform_int_distribution<int>(1, std::max(1, maxTotal))(random);
+        int total = 1;
+        while (total < target) {
+            std::vector<size_t> open; // 아직 더 넣을 수 있는 종류
+            for (size_t i = 0; i < available.size(); ++i)
+                if (counts[i] < rule.maxPerFilling) open.push_back(i);
+            if (open.empty()) break;
+            ++counts[open[std::uniform_int_distribution<size_t>(0, open.size() - 1)(random)]];
+            ++total;
         }
+
         recipe.ingredients.push_back(IngredientType::Bottom_Bun);
-        recipe.ingredients.insert(recipe.ingredients.end(), fillings.begin(), fillings.end());
+        for (size_t i = 0; i < available.size(); ++i)
+            for (int n = 0; n < counts[i]; ++n) recipe.ingredients.push_back(available[i]);
         recipe.ingredients.push_back(IngredientType::Top_Bun);
         return recipe;
     }
