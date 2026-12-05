@@ -257,6 +257,9 @@
     <ClInclude Include="Cooking\BurgerData.h">
       <Filter>요리</Filter>
     </ClInclude>
+    <ClInclude Include="Cooking\PattyLook.h">
+      <Filter>요리</Filter>
+    </ClInclude>
     <ClInclude Include="Cooking\IngredientBox.h">
       <Filter>요리</Filter>
     </ClInclude>

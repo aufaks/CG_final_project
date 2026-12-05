@@ -96,9 +96,9 @@ constexpr float kGrillBarBorder = 0.004f; // 테두리 두께
 constexpr float kGrillBarGap = 0.06f;     // 패티 윗면과 바 사이 간격
 const glm::vec3 kGrillBarBorderColor(0.08f, 0.06f, 0.05f);
 const glm::vec3 kGrillBarTrackColor(0.30f, 0.27f, 0.25f);
-const glm::vec3 kGrillRawColor(1.00f, 0.72f, 0.20f);    // 익는 중: 주황 바가 차오른다
-const glm::vec3 kGrillCookedColor(0.30f, 0.80f, 0.30f); // 다 익음: 초록에서 시작해
-const glm::vec3 kGrillBurnColor(0.90f, 0.20f, 0.15f);   // 타기 직전 빨강이 되며 줄어든다
+const glm::vec3 kGrillRawColor(0.30f, 0.80f, 0.30f);    // 익는 중: 초록 바가 왼쪽부터 차오른다
+const glm::vec3 kGrillCookedColor(1.00f, 0.85f, 0.10f); // 다 익음: 노랑 바가 다시 차오르기 시작해
+const glm::vec3 kGrillBurnColor(0.90f, 0.20f, 0.15f);   // 타기 직전 빨강이 된다
 const glm::vec3 kGrillBurntColor(0.15f, 0.12f, 0.10f);  // 탔다
 
 // 손님이 나가는 길 (OBJ 좌표). 자리로 올 때의 경로는 모두 계산대 옆 통로에서 시작해서,
@@ -1310,7 +1310,8 @@ void PlayScene::DrawShiftHud(int width, int height) {
 
 void PlayScene::DrawGrillTimers(ShaderManager& shaders, const glm::mat4& view) {
     // 불판 위 패티마다 굽기 진행을 바로 보여 준다.
-    // 생(익는 중): 주황 바가 왼쪽부터 차오른다 → 익음: 초록으로 꽉 찬 바가 탈 때까지 줄어들며 빨강이 된다 → 탐: 검은 바
+    // 생(익는 중): 초록 바가 왼쪽에서 오른쪽으로 차오른다 → 익음: 빈 바에서 다시 왼쪽부터 차오르며 노랑에서 빨강이 되고,
+    // 다 차면 탄다 → 탐: 검은 바
     Mesh* quad = ResourceManager::Get().GetQuad();
     if (!quad) return;
     const glm::vec3 cameraPosition = glm::vec3(glm::inverse(view)[3]);
@@ -1337,7 +1338,7 @@ void PlayScene::DrawGrillTimers(ShaderManager& shaders, const glm::mat4& view) {
         } else if (state == CookState::Cooked) {
             const float left = glm::clamp((Ingredient::kBurntSeconds - cookTime) /
                                           (Ingredient::kBurntSeconds - Ingredient::kCookedSeconds), 0.0f, 1.0f);
-            fill = left;
+            fill = 1.0f - left; // 다시 빈 바에서 왼쪽부터 차오른다 (다 차면 탄다)
             color = glm::mix(kGrillBurnColor, kGrillCookedColor, left);
         }
 
@@ -1351,7 +1352,7 @@ void PlayScene::DrawGrillTimers(ShaderManager& shaders, const glm::mat4& view) {
         const glm::vec3 forward = glm::normalize(offset);
         glm::vec3 right = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), forward);
         right = glm::length(right) > 1e-4f ? glm::normalize(right) : cameraRight;
-        const glm::vec3 up = glm::cross(forward, right);
+        const glm::vec3 up = glm::cross(forward, right); // right는 화면 오른쪽: 바가 화면 왼쪽에서 오른쪽으로 차오른다
         // 가로 left~left+width 구간에 layer번째 장을 그린다 (layer만큼 카메라 쪽으로 띄워 깊이 깜빡임을 막는다)
         const auto drawBar = [&](float left, float width, float height, int layer, const glm::vec3& barColor) {
             glm::mat4 model(1.0f);

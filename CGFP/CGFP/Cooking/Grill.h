@@ -47,7 +47,7 @@ private:
     std::vector<IngredientPickup*> patties; // 씬의 상호작용 배열이 소유한다.
 };
 
-// 뒤집개는 그릴 위 패티 하나만 싣고 접시로 옮긴다.
+// 뒤집개는 재료 하나(안 익은 패티·소스통 제외)를 떠서 접시나 그릴로 옮긴다.
 class SpatulaPickup : public PickupObject {
 public:
     SpatulaPickup(std::unique_ptr<Model> model, const glm::mat4& matrix)
@@ -55,26 +55,32 @@ public:
     bool CanUseOn(const Player&, const InteractableObject& target) const override {
         if (!patty) {
             const auto* selected = dynamic_cast<const IngredientPickup*>(&target);
-            return selected && selected->GetType() == IngredientType::Patty && selected->IsOnGrill();
+            return selected && selected->CanLoadOnSpatula();
         }
-        const auto* grill = dynamic_cast<const Grill*>(&target);
-        return grill ? grill->HasFreeSlot() : dynamic_cast<const PlatePickup*>(&target) != nullptr;
+        if (const auto* grill = dynamic_cast<const Grill*>(&target))
+            return patty->GetType() == IngredientType::Patty && grill->HasFreeSlot();
+        const auto* plate = dynamic_cast<const PlatePickup*>(&target);
+        return plate && plate->CanAddIngredient(patty->GetIngredient());
     }
-    void UseOn(Player&, InteractableObject* target) override {
+    void UseOn(Player& player, InteractableObject* target) override {
+        if (!target || !CanUseOn(player, *target)) return;
         if (!patty) {
-            auto* selected = dynamic_cast<IngredientPickup*>(target);
-            if (selected && selected->GetType() == IngredientType::Patty && selected->IsOnGrill()) {
-                patty = selected;
-                patty->TakeFromGrill();
-                SoundManager::PlaySFX("flip", 0.8f, 0.08f);
-            }
+            patty = static_cast<IngredientPickup*>(target);
+            patty->LoadOnSpatula();
+            SoundManager::PlaySFX("flip", 0.8f, 0.08f);
         } else if (auto* grill = dynamic_cast<Grill*>(target)) {
             if (grill->PlacePatty(*patty)) patty = nullptr;
         } else if (auto* plate = dynamic_cast<PlatePickup*>(target)) {
-            plate->AddIngredient(patty->GetSharedModel(), patty->GetIngredient());
-            patty->AttachToPlate();
+            patty->AttachToPlate(*plate);
             patty = nullptr;
         }
+    }
+    // 패티를 실은 채 쓰레기통에 넣으면 패티만 버리고 뒤집개는 손에 남는다
+    bool DiscardContents() override {
+        if (!patty) return false;
+        patty->Destroy();
+        patty = nullptr;
+        return true;
     }
     void Discard() override {
         if (patty) {
@@ -91,7 +97,7 @@ public:
             PickupObject::Drop(player);
         }
     }
-    const IngredientPickup* GetPatty() const { return patty; }
+    const IngredientPickup* GetPatty() const { return patty; } // 실린 재료 (패티가 아닐 수도 있다)
     void OnObjectRemoving(const InteractableObject* object) override {
         if (patty == object) patty = nullptr;
     }
@@ -132,5 +138,5 @@ inline bool Grill::CanFocus(const Player& player) const {
     const auto* ingredient = dynamic_cast<const IngredientPickup*>(player.heldObject);
     if (ingredient && ingredient->GetType() == IngredientType::Patty) return true;
     const auto* spatula = dynamic_cast<const SpatulaPickup*>(player.heldObject);
-    return spatula && spatula->GetPatty();
+    return spatula && spatula->GetPatty() && spatula->GetPatty()->GetType() == IngredientType::Patty;
 }

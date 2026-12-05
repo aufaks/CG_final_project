@@ -14,7 +14,7 @@ public:
 
     IngredientBundle(IngredientType type, std::unique_ptr<Model> model, std::function<void(IngredientType)> takeOne)
         : PickupObject(std::move(model), glm::mat4(1.0f)), type(type), takeOne(std::move(takeOne)) {
-        if (type == IngredientType::Patty) GetModel().SetColor(glm::vec3(0.62f, 0.18f, 0.14f)); // 생고기 색
+        if (type == IngredientType::Patty) ApplyPattyLook(GetModel(), CookState::Raw); // 핏빛 생고기
         ChooseLayout();
         RefreshBounds();
     }

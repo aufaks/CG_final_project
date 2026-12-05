@@ -1,6 +1,7 @@
 #pragma once
 #include "Core/GL.h"
 #include "Cooking/IngredientTypes.h"
+#include "Cooking/PattyLook.h"
 #include "Render/Model.h"
 #include "Render/ShaderManager.h"
 
@@ -90,8 +91,8 @@ private:
                 failed[index] = true;
                 return nullptr;
             }
-            // 주문 버거의 패티는 다 익은 색으로 보여 준다 (IngredientPickup::UpdatePattyColor의 Cooked 색)
-            if (type == IngredientType::Patty) model->SetColor(glm::vec3(0.36f, 0.12f, 0.055f));
+            // 주문 버거의 패티는 다 구운 모습으로 보여 준다
+            if (type == IngredientType::Patty) ApplyPattyLook(*model, CookState::Cooked);
             models[index] = std::move(model);
         }
         return models[index].get();

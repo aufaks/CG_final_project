@@ -25,6 +25,7 @@ public:
         AddIngredient(ingredient.GetType(), ingredient.GetCookState());
     }
 
+    void RemoveLast() { if (!ingredients.empty()) ingredients.pop_back(); }
     const std::vector<BurgerIngredient>& GetIngredients() const { return ingredients; }
     bool IsEmpty() const { return ingredients.empty(); }
 

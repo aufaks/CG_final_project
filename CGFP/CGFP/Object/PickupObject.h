@@ -70,6 +70,8 @@ public:
         if (discardReturn) SetWorldMatrix(*discardReturn);
         else Destroy();
     }
+    // 쓰레기통에 넣을 때 먼저 부른다. 도구에 실린 것(뒤집개 위 패티 등)만 버렸으면 true: 도구는 계속 손에 든다
+    virtual bool DiscardContents() { return false; }
 
     virtual void Drop(Player& player) {
         StartFalling(matrix, player.transform.position.y, player.GetCollisionWorld(),

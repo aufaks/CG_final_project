@@ -3,6 +3,7 @@
 #include "Cooking/TrayStack.h"
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <random>
 
 class PlatePickup : public PickupObject {
@@ -53,6 +54,11 @@ public:
     }
 
     void OnObjectRemoving(const InteractableObject* object) override {
+        for (auto& layer : layers) {
+            if (layer.source != object) continue;
+            layer.source = nullptr;
+            layer.takeBack = {};
+        }
         if (tray == object) {
             SetWorldMatrix(GetMatrix());
             tray = nullptr;
@@ -86,11 +92,38 @@ public:
         return true;
     }
 
-    void AddIngredient(std::shared_ptr<const Model> model, const Ingredient& ingredient) {
+    // 윗번을 올렸으면 그 위에는 아무것도 더 쌓지 않는다.
+    bool CanStack() const {
+        const auto& ingredients = burger.GetIngredients();
+        return ingredients.empty() || ingredients.back().type != IngredientType::Top_Bun;
+    }
+    // 안 익은 패티는 버거에 올리지 않는다.
+    bool CanAddIngredient(const Ingredient& ingredient) const {
+        return CanStack() && ingredient.GetCookState().value_or(CookState::Cooked) != CookState::Raw;
+    }
+    // source가 사라지기 전까지 우클릭으로 다시 꺼낼 수 있게 takeBack을 함께 보관한다.
+    void AddIngredient(std::shared_ptr<const Model> model, const Ingredient& ingredient,
+                       const InteractableObject* source = nullptr, std::function<void(Player&)> takeBack = {}) {
         SoundManager::PlaySFX("plop", 0.8f, 0.1f);
         AddLayer(std::move(model), ingredient);
+        layers.back().source = source;
+        layers.back().takeBack = std::move(takeBack);
+    }
+
+    // 빈손으로 우클릭하면 가장 최근에 올린 재료를 다시 집는다 (소스는 닦아 낸다).
+    bool CanSecondaryInteract(const Player& player) const override { return !player.heldObject && !layers.empty(); }
+    void OnSecondaryInteract(Player& player) override {
+        if (!CanSecondaryInteract(player)) return;
+        Layer layer = std::move(layers.back());
+        layers.pop_back();
+        stackTop -= layer.height;
+        burger.RemoveLast();
+        if (!HasBurger()) prettyColor.reset();
+        if (layer.source && layer.takeBack) layer.takeBack(player);
+        SoundManager::PlaySFX("pickup", 0.7f, 0.08f);
     }
     bool AddSauce(IngredientType type) {
+        if (!CanStack()) return false;
         auto sauce = std::make_shared<Model>();
         const char* path = type == IngredientType::Ketchup
             ? "obj/imported/burger-ingredients/KetchupPoured.obj"
@@ -123,6 +156,9 @@ private:
     struct Layer {
         std::shared_ptr<const Model> model; // 재료 오브젝트가 사라져도 모델은 접시가 보관한다.
         glm::mat4 localMatrix{1.0f};
+        float height = 0.0f; // 이 층이 stackTop을 올린 양
+        const InteractableObject* source = nullptr; // 다시 집을 재료 오브젝트 (씬이 소유)
+        std::function<void(Player&)> takeBack;
     };
     void AddLayer(std::shared_ptr<const Model> model, const Ingredient& ingredient, float angle = 0.0f) {
         const IngredientType type = ingredient.GetType();
@@ -158,7 +194,8 @@ private:
             glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, heightScale, 1.0f)) *
             glm::translate(glm::mat4(1.0f), -center);
         // 채소는 다음 재료에 살짝 눌리고, 평면 소스는 높이를 거의 차지하지 않는다.
-        stackTop += gap + (sauce ? 0.0f : (max.y - min.y) * heightScale * heightContribution);
+        layer.height = gap + (sauce ? 0.0f : (max.y - min.y) * heightScale * heightContribution);
+        stackTop += layer.height;
         layers.push_back(std::move(layer));
         burger.AddIngredient(ingredient);
     }

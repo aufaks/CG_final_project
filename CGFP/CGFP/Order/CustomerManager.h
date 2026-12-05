@@ -40,7 +40,7 @@ public:
     void RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view, OrderBurgerView& burgerView) const;
 
     float orderMarkerSize = 0.3f;  // 카드 한 변(월드)
-    float orderMarkerGap = 0.2f;   // 정수리와 카드 아랫변 사이 간격(월드)
+    float orderMarkerGap = 0.12f;  // 정수리와 카드 아랫변 사이 간격(월드)
     // 앉아서 기다리는 손님을 모두 밥 먹게 한다. 음식 서빙이 생기기 전 테스트용 (PlayScene F 키)
     int StartEatingAll();
 

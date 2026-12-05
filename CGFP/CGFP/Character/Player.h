@@ -59,7 +59,9 @@ public:
     InteractableObject* heldObject = nullptr;
 
     float moveSpeed = 3.0f;
-    float mouseSensitivity = 0.05f;
+    // 마우스 감도 (픽셀당 도). 타이틀 설정 창의 감도 막대가 바꾸고, 모든 플레이어가 같이 쓴다
+    static constexpr float kDefaultMouseSensitivity = 0.05f;
+    inline static float mouseSensitivity = kDefaultMouseSensitivity;
 
 private:
     void UpdateLook();

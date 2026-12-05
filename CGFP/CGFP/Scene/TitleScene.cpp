@@ -1,6 +1,7 @@
 #include <Windows.h> // GetEnvironmentVariableA (GL 헤더보다 먼저)
 #include "Scene/TitleScene.h"
 
+#include "Character/Player.h"
 #include "Core/GL.h"
 #include "Core/InputManager.h"
 #include "Core/SoundManager.h"
@@ -35,6 +36,8 @@ const char* kSliderKnobPath = "ui/title_slider_knob.png";
 const char* kSettingsPanelPath = "ui/title_settings_panel.png"; // '설정' 글자와 음량 줄 바탕까지 그려져 있다
 const char* kMusicLabelPath = "ui/title_label_music.png";
 const char* kSoundLabelPath = "ui/title_label_sound.png";
+const char* kMouseIconPath = "ui/title_mouse.png";
+const char* kSensitivityLabelPath = "ui/title_label_sensitivity.png";
 const char* kCloseButtonPath = "ui/title_close.png";
 
 // 1280x720 기준 배치. 창 크기가 바뀌면 높이 비율로 같이 늘린다.
@@ -49,10 +52,13 @@ const char* kLogoPath = "ui/title_logo.png";
 // 로고 칸 (x, 위, 최대 가로, 최대 세로). 그림 비율은 텍스처 크기에서 읽어, 이 칸 안에 비율을 지킨 채 가로 가운데·위쪽에 맞춘다
 const glm::vec4 kLogoBox(40.0f, 24.0f, 640.0f, 335.0f);
 // 설정 창 (1280x720 기준, 화면 가운데)
-constexpr float kPopupWidth = 760.0f, kPopupHeight = 440.0f, kPopupTop = 140.0f;
+constexpr float kPopupWidth = 760.0f, kPopupHeight = 530.0f, kPopupTop = 95.0f;
 constexpr float kSliderX = 290.0f, kSliderWidth = 320.0f, kSliderHeight = 28.0f; // kSliderX: 창 왼쪽 끝에서부터
-constexpr float kSliderRow1 = 160.0f, kSliderRow2 = 250.0f; // 창 위에서 막대 가운데까지 (판 그림의 줄 바탕과 같은 위치)
-constexpr float kCloseWidth = 220.0f, kCloseHeight = 60.0f, kCloseTop = 320.0f; // 닫기 버튼 (이미지 440x120 비율)
+// 창 위에서 막대 가운데까지 (판 그림의 줄 바탕과 같은 위치): 배경음악, 효과음, 마우스 감도
+constexpr float kSliderRow1 = 160.0f, kSliderRow2 = 250.0f, kSliderRow3 = 340.0f;
+constexpr float kCloseWidth = 220.0f, kCloseHeight = 60.0f, kCloseTop = 410.0f; // 닫기 버튼 (이미지 440x120 비율)
+// 마우스 감도 막대: 가운데가 기본 감도(×1), 왼쪽 끝 ×0.25, 오른쪽 끝 ×4 (배율은 막대 위치에 대해 지수로 바뀐다)
+constexpr float kSensitivityRange = 4.0f;
 
 // 슬롯 선택 화면 (1280x720 기준, 화면 가운데). 그림은 tools/make_slot_ui.py가 일시정지 메뉴와 같은 느낌으로 만든다
 const char* kSlotPanelPath = "ui/slot_panel.png";
@@ -84,6 +90,15 @@ std::string WithCommas(int value) {
     for (int i = static_cast<int>(digits.size()) - 3; i > 0; i -= 3) digits.insert(static_cast<size_t>(i), ",");
     return (value < 0 ? "-" : "") + digits;
 }
+
+// 마우스 감도 배율 ↔ 막대 위치(0~1)
+float SensitivityMultiplier() { return Player::mouseSensitivity / Player::kDefaultMouseSensitivity; }
+float SensitivityToSlider(float multiplier) {
+    return std::clamp(0.5f + 0.5f * std::log(multiplier) / std::log(kSensitivityRange), 0.0f, 1.0f);
+}
+void SetSensitivityFromSlider(float value) {
+    Player::mouseSensitivity = Player::kDefaultMouseSensitivity * std::pow(kSensitivityRange, value * 2.0f - 1.0f);
+}
 } // namespace
 
 void TitleScene::Enter() {
@@ -94,8 +109,8 @@ void TitleScene::Enter() {
     quitButton.SetImage(kQuitButtonPath);
     settingsOpen = false;
     popupClose.SetImage(kCloseButtonPath);
-    musicSlider.shownPercent = soundSlider.shownPercent = -1;
-    musicSlider.dragging = soundSlider.dragging = false;
+    musicSlider.shownPercent = soundSlider.shownPercent = sensitivitySlider.shownPercent = -1;
+    musicSlider.dragging = soundSlider.dragging = sensitivitySlider.dragging = false;
     for (Slot& slot : slots) slot.deleteButton.SetImage(kSlotDeletePath);
     backButton.SetImage(kSlotButtonPath);
     TextTexture::Create(headingText, "세이브 슬롯", Pixels(40.0f), true);
@@ -342,7 +357,7 @@ void TitleScene::LayoutButtons(int screenWidth, int screenHeight) {
     leftColumn(settingsButton, kSettingsButtonRect);
     leftColumn(quitButton, kQuitButtonRect);
 
-    // 설정 창 안: 음량 막대 두 줄과 닫기 버튼
+    // 설정 창 안: 음량 막대 두 줄, 감도 막대, 닫기 버튼
     const float popupLeft = screenWidth * 0.5f - kPopupWidth * 0.5f * scale;
     const float popupTop = kPopupTop * scale;
     popupClose.SetRect(glm::vec4(screenWidth * 0.5f - kCloseWidth * 0.5f * scale, popupTop + kCloseTop * scale,
@@ -353,6 +368,7 @@ void TitleScene::LayoutButtons(int screenWidth, int screenHeight) {
     };
     musicSlider.groove = groove(kSliderRow1);
     soundSlider.groove = groove(kSliderRow2);
+    sensitivitySlider.groove = groove(kSliderRow3);
 
     // 슬롯 카드는 패널 가운데, 삭제 버튼은 카드 안 오른쪽 끝
     const float centerX = screenWidth * 0.5f;
@@ -451,8 +467,9 @@ void TitleScene::UpdateSettings() {
     drag(musicSlider, SoundManager::GetBGMVolume(), SoundManager::SetBGMVolume);
     // 효과음은 손을 뗄 때 한 번 울려서 고른 크기를 들려준다
     if (drag(soundSlider, SoundManager::GetSFXVolume(), SoundManager::SetSFXVolume)) SoundManager::PlaySFX("click");
+    drag(sensitivitySlider, SensitivityToSlider(SensitivityMultiplier()), SetSensitivityFromSlider);
 
-    if (musicSlider.dragging || soundSlider.dragging) return;
+    if (musicSlider.dragging || soundSlider.dragging || sensitivitySlider.dragging) return;
     popupClose.Update();
     if (popupClose.IsClicked() || InputManager::GetKeyDown(GLFW_KEY_ESCAPE)) {
         SoundManager::PlaySFX("click");
@@ -471,21 +488,22 @@ void TitleScene::DrawSettings(int width, int height) {
     const glm::vec4 panel(w * 0.5f - kPopupWidth * 0.5f * scale, kPopupTop * scale, kPopupWidth * scale, kPopupHeight * scale);
     ui.DrawImage(kSettingsPanelPath, panel);
 
-    const auto row = [&](VolumeSlider& slider, float volume, const char* onIcon, const char* offIcon, const char* label) {
+    // value: 막대 위치(0~1). shown/text: 오른쪽에 보여 줄 값과 글자 (값이 바뀔 때만 글자를 새로 만든다)
+    const auto row = [&](VolumeSlider& slider, float value, const char* iconPath, const char* label, int shown,
+                         const std::string& text) {
         const glm::vec4& g = slider.groove;
         const float cy = g.y + g.w * 0.5f;
         const float icon = 56.0f * scale;
-        ui.DrawImage(volume > 0.0f ? onIcon : offIcon, glm::vec4(panel.x + 64.0f * scale, cy - icon * 0.5f, icon, icon));
+        ui.DrawImage(iconPath, glm::vec4(panel.x + 64.0f * scale, cy - icon * 0.5f, icon, icon));
         ui.DrawImage(label, glm::vec4(panel.x + 128.0f * scale, cy - 18.0f * scale, 120.0f * scale, 36.0f * scale));
         ui.DrawImage(kSliderGroovePath, g);
-        if (volume > 0.0f) // 채움은 왼쪽부터 음량만큼만 잘라서 그린다 (오른쪽 끝은 손잡이가 덮는다)
-            ui.DrawImageRegion(kSliderFillPath, glm::vec4(g.x, g.y, g.z * volume, g.w), glm::vec4(0.0f, 0.0f, volume, 1.0f));
+        if (value > 0.0f) // 채움은 왼쪽부터 값만큼만 잘라서 그린다 (오른쪽 끝은 손잡이가 덮는다)
+            ui.DrawImageRegion(kSliderFillPath, glm::vec4(g.x, g.y, g.z * value, g.w), glm::vec4(0.0f, 0.0f, value, 1.0f));
         const float knob = 46.0f * scale * (slider.dragging ? 1.1f : 1.0f);
-        ui.DrawImage(kSliderKnobPath, glm::vec4(g.x + g.z * volume - knob * 0.5f, cy - knob * 0.5f, knob, knob));
-        const int percent = static_cast<int>(std::lround(volume * 100.0f));
-        if (percent != slider.shownPercent) {
-            TextTexture::Create(slider.percentText, std::to_string(percent) + "%", Pixels(22.0f), true);
-            slider.shownPercent = percent;
+        ui.DrawImage(kSliderKnobPath, glm::vec4(g.x + g.z * value - knob * 0.5f, cy - knob * 0.5f, knob, knob));
+        if (shown != slider.shownPercent) {
+            TextTexture::Create(slider.percentText, text, Pixels(22.0f), true);
+            slider.shownPercent = shown;
         }
         const Texture& t = slider.percentText;
         if (t.IsLoaded()) {
@@ -493,8 +511,18 @@ void TitleScene::DrawSettings(int width, int height) {
             ui.DrawTexture(t, glm::vec4(g.x + g.z + 26.0f * scale, cy - size.y * 0.5f, size.x, size.y), brown);
         }
     };
-    row(musicSlider, SoundManager::GetBGMVolume(), kMusicOnPath, kMusicOffPath, kMusicLabelPath);
-    row(soundSlider, SoundManager::GetSFXVolume(), kSoundOnPath, kSoundOffPath, kSoundLabelPath);
+    const auto volumeRow = [&](VolumeSlider& slider, float volume, const char* onIcon, const char* offIcon,
+                               const char* label) {
+        const int percent = static_cast<int>(std::lround(volume * 100.0f));
+        row(slider, volume, volume > 0.0f ? onIcon : offIcon, label, percent, std::to_string(percent) + "%");
+    };
+    volumeRow(musicSlider, SoundManager::GetBGMVolume(), kMusicOnPath, kMusicOffPath, kMusicLabelPath);
+    volumeRow(soundSlider, SoundManager::GetSFXVolume(), kSoundOnPath, kSoundOffPath, kSoundLabelPath);
+    // 감도는 기본 대비 배율로 보여 준다 (×0.3 ~ ×4.0)
+    const float multiplier = SensitivityMultiplier();
+    const int tenths = static_cast<int>(std::lround(multiplier * 10.0f));
+    row(sensitivitySlider, SensitivityToSlider(multiplier), kMouseIconPath, kSensitivityLabelPath, tenths,
+        "x" + std::to_string(tenths / 10) + "." + std::to_string(tenths % 10));
 
     popupClose.Draw(ui);
     ui.End();

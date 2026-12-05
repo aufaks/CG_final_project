@@ -36,6 +36,10 @@ public:
     float scale = 1.0f;       // glTF → 월드
     float height = 0.0f;      // 월드 단위 키
     int headNode = -1;        // 머리 위 주문 표시 위치에 쓴다
+    // 정수리: 머리 뼈(와 그 아래 뼈)에 붙은 정점 중 바인드 자세에서 가장 높은 점을 머리 뼈 기준 좌표로 둔다.
+    // 머리가 길거나 기울어도 머리 방향을 따라 실제 꼭대기를 찾는다 (Load가 정한다)
+    glm::vec3 headTopLocal{ 0.0f };
+    bool hasHeadTop = false;
     float width = 0.0f;       // 월드 단위 가로 폭 (T포즈 바운딩 박스 기준이라 팔 포함)
     float depth = 0.0f;       // 월드 단위 앞뒤 두께. 줄 설 때 간격 계산에 쓴다
     float walkSpeed = 1.0f;   // Walk 클립을 1배속으로 재생할 때 발이 미끄러지지 않는 이동 속도(월드/초)

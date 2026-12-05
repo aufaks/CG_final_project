@@ -55,6 +55,38 @@ bool CustomerModel::Load(const CustomerModelDesc& desc) {
     scale = size.y > 0.0f ? desc.height / size.y : 1.0f;
     height = desc.height;
     headNode = skinned.FindNode("Head");
+    hasHeadTop = false;
+    if (headNode >= 0) {
+        // 바인드 자세로 스키닝한 정점 중 가장 큰 가중치가 머리 뼈(또는 그 자식 뼈)인 것만 보고 가장 높은 점을 고른다
+        std::vector<glm::mat4> globals, bones;
+        skinned.ComputeGlobalMatrices(skinned.GetRestPose(), globals);
+        skinned.ComputeBoneMatrices(globals, bones);
+        std::vector<glm::vec3> positions;
+        skinned.SkinPositions(bones, positions);
+        const auto& jointsOf = skinned.GetCpuJoints();
+        const auto& weightsOf = skinned.GetCpuWeights();
+        const auto& jointNodes = skinned.GetJointNodes();
+        const auto underHead = [&](int node) {
+            for (; node >= 0; node = skinned.GetParent(node))
+                if (node == headNode) return true;
+            return false;
+        };
+        std::vector<char> headJoint(jointNodes.size());
+        for (size_t j = 0; j < jointNodes.size(); ++j) headJoint[j] = underHead(jointNodes[j]);
+        glm::vec3 top(0.0f);
+        const size_t count = std::min({ positions.size(), jointsOf.size(), weightsOf.size() });
+        for (size_t i = 0; i < count; ++i) {
+            const glm::vec4& w = weightsOf[i];
+            int main = 0;
+            for (int k = 1; k < 4; ++k)
+                if (w[k] > w[main]) main = k;
+            const unsigned joint = jointsOf[i][main];
+            if (joint >= headJoint.size() || !headJoint[joint]) continue;
+            if (!hasHeadTop || positions[i].y > top.y) top = positions[i];
+            hasHeadTop = true;
+        }
+        if (hasHeadTop) headTopLocal = glm::vec3(glm::inverse(globals[headNode]) * glm::vec4(top, 1.0f));
+    }
     width = size.x * scale;
     depth = size.z * scale;
     walkSpeed = kWalkSpeedPerHeight * desc.height;
@@ -356,9 +388,11 @@ glm::mat4 Customer::GetWorldMatrix() const {
 }
 
 glm::vec3 Customer::GetHeadTop() const {
-    // 머리 뼈는 목 바로 위(머리 밑동)에 있어서 키의 일정 비율만큼 더 올린다.
-    // 머리 뼈가 없는 모델은 서 있는 키를 쓴다
+    // 정수리 점을 알면 지금 자세의 머리 뼈를 따라 옮긴다 (머리를 숙이거나 기울여도 꼭대기를 따라간다).
+    // 모르면 머리 뼈(머리 밑동)에서 키의 일정 비율만큼 올리고, 머리 뼈가 없는 모델은 서 있는 키를 쓴다
     if (model.headNode < 0) return transform.position + glm::vec3(0.0f, model.height, 0.0f);
+    if (model.hasHeadTop)
+        return glm::vec3(GetWorldMatrix() * animator.GetNodeMatrix(model.headNode) * glm::vec4(model.headTopLocal, 1.0f));
     const glm::vec3 head = glm::vec3(GetWorldMatrix() * glm::vec4(animator.GetNodePosition(model.headNode), 1.0f));
     return head + glm::vec3(0.0f, model.height * kHeadTopRatio, 0.0f);
 }

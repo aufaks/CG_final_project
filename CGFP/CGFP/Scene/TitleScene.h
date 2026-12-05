@@ -30,7 +30,7 @@ private:
     UI ui;
     Button startButton, settingsButton, quitButton;
 
-    // 설정 창 (슬롯 화면과 같은 판): 배경음악·효과음 음량 막대. 열려 있으면 뒤 버튼은 안 눌린다
+    // 설정 창 (슬롯 화면과 같은 판): 배경음악·효과음 음량 막대와 마우스 감도 막대. 열려 있으면 뒤 버튼은 안 눌린다
     bool settingsOpen = false;
     void UpdateSettings();
     void DrawSettings(int width, int height);
@@ -41,6 +41,7 @@ private:
         Texture percentText;
     };
     VolumeSlider musicSlider, soundSlider;
+    VolumeSlider sensitivitySlider; // 마우스 감도. shownPercent에는 배율×10을 넣는다
     Button popupClose;
 
     bool choosingSlot = false;

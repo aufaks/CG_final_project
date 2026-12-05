@@ -5,6 +5,7 @@
 #include "Render/Texture.h"
 #include "Object/PickupObject.h"
 #include "Cooking/Plate.h"
+#include "Cooking/PattyLook.h"
 #include <cmath>
 #include <functional>
 
@@ -28,14 +29,34 @@ public:
         onSpatula = false;
         SetWorldMatrix(glm::translate(glm::mat4(1.0f), position - glm::vec3(0, GetModel().GetBoundsMin().y, 0)));
     }
-    void TakeFromGrill() { onGrill = false; onSpatula = true; }
+    bool IsSauce() const { return GetType() == IngredientType::Ketchup || GetType() == IngredientType::Mustard; }
+    // 뒤집개로는 소스통과 안 익은 패티를 뺀 재료를 어디서든 뜰 수 있다.
+    bool CanLoadOnSpatula() const {
+        return !attached && !onSpatula && !IsSauce() &&
+               ingredient.GetCookState().value_or(CookState::Cooked) != CookState::Raw;
+    }
+    void LoadOnSpatula() {
+        onGrill = false;
+        onSpatula = true;
+        SetWorldMatrix(GetMatrix()); // 떨어지거나 넘어지던 중이면 멈춘다
+    }
     void DropFromSpatula(const Player& player, const glm::mat4& pattyMatrix) {
         onSpatula = false;
         StartFalling(pattyMatrix, player.transform.position.y, player.GetCollisionWorld(),
                      player.camera.position, player.camera.GetFlatForward());
     }
-    void AttachToPlate() { onSpatula = false; attached = true; Destroy(); }
+    // 접시에 올린 재료는 숨겨 두었다가, 접시를 우클릭하면 다시 손에 든다.
+    void AttachToPlate(PlatePickup& target) {
+        onSpatula = false;
+        attached = true;
+        plate = &target;
+        target.AddIngredient(GetSharedModel(), ingredient, this,
+            [this](Player& player) { DetachFromPlate(player); });
+    }
     bool IsOnSpatula() const { return onSpatula; }
+    void OnObjectRemoving(const InteractableObject* object) override {
+        if (attached && plate == object) { plate = nullptr; Destroy(); } // 접시와 함께 사라진다
+    }
     void Update(float deltaTime) override {
         PickupObject::Update(deltaTime);
         if (onGrill && ingredient.AdvanceCooking(deltaTime)) {
@@ -46,18 +67,19 @@ public:
     }
     std::optional<CookState> GetCookState() const { return ingredient.GetCookState(); }
     bool CanUseOn(const Player&, const InteractableObject& target) const override {
-        return dynamic_cast<const PlatePickup*>(&target) != nullptr;
+        const auto* selected = dynamic_cast<const PlatePickup*>(&target);
+        if (!selected) return false;
+        return IsSauce() ? selected->CanStack() : selected->CanAddIngredient(ingredient);
     }
     void UseOn(Player& player, InteractableObject* target) override {
-        auto* plate = dynamic_cast<PlatePickup*>(target);
-        if (!plate) return;
-        if (GetType() == IngredientType::Ketchup || GetType() == IngredientType::Mustard) {
+        auto* selected = dynamic_cast<PlatePickup*>(target);
+        if (!selected || !CanUseOn(player, *selected)) return;
+        if (IsSauce()) {
             // 소스통은 손에 유지하고 뿌려진 소스만 추가한다.
-            plate->AddSauce(GetType());
+            selected->AddSauce(GetType());
             return;
         }
-        plate->AddIngredient(GetSharedModel(), ingredient);
-        AttachToPlate();
+        AttachToPlate(*selected);
         player.heldObject = nullptr;
     }
     void UpdateHeld(const Player& player) override {
@@ -86,13 +108,15 @@ private:
         return bottle ? glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(0, 0, 1)) : glm::mat4(1.0f);
     }
     void UpdatePattyColor() {
-        switch (ingredient.GetCookState().value_or(CookState::Raw)) {
-        case CookState::Raw: GetModel().SetColor(glm::vec3(0.62f, 0.18f, 0.14f)); break;
-        case CookState::Cooked: GetModel().SetColor(glm::vec3(0.36f, 0.12f, 0.055f)); break;
-        case CookState::Burnt: GetModel().SetColor(glm::vec3(0.055f, 0.045f, 0.035f)); break;
-        }
+        ApplyPattyLook(GetModel(), ingredient.GetCookState().value_or(CookState::Raw));
+    }
+    void DetachFromPlate(Player& player) {
+        attached = false;
+        plate = nullptr;
+        PickupObject::OnInteract(player);
     }
     Ingredient ingredient;
+    PlatePickup* plate = nullptr; // 붙어 있는 접시 (씬이 소유)
     bool attached = false;
     bool onGrill = false;
     bool onSpatula = false;

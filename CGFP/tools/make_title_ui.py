@@ -4,12 +4,13 @@
   - title_start.png         노란 큰 버튼 '게임 시작 ▶' (진한 갈색 글자)
   - title_settings.png      청록 버튼 '설정' (흰 글자, 양옆 거품)
   - title_quit.png          청록 버튼 '종료'
-  - title_settings_panel.png 설정 창 판 (불투명, '설정' 글자와 음량 줄 바탕 포함)
-  - title_label_*.png       설정 창 줄 이름 '배경음악' / '효과음'
+  - title_settings_panel.png 설정 창 판 (불투명, '설정' 글자와 음량·감도 줄 바탕 포함)
+  - title_label_*.png       설정 창 줄 이름 '배경음악' / '효과음' / '감도'
   - title_close.png         설정 창 '닫기' 버튼
   - title_slider_*.png      음량 막대 (홈 / 노란 채움 / 흰 손잡이)
   - title_music(_off).png   설정 창 동그란 음표 아이콘 (끔: 빨간 빗금)
   - title_sound(_off).png   설정 창 동그란 스피커 아이콘 (끔: 빨간 빗금)
+  - title_mouse.png         설정 창 동그란 마우스 아이콘 (마우스 감도 줄)
 
 실행 (CGFP 폴더, tools가 있는 곳에서):
     python tools/make_title_ui.py
@@ -126,6 +127,11 @@ def icon_badge(icon, off):
         slope = (top2 - top1) / (x2 - x1)
         L, R = x1, x2 + stem
         g.polygon(P(L, top1, R, top1 + slope * (R - L), R, top1 + slope * (R - L) + beam, L, top1 + beam), fill=255)
+    elif icon == 'mouse':
+        # 마우스: 세로로 긴 둥근 몸통 + 가운데 세로 홈과 버튼 경계선 (글리프에서 지워 낸다)
+        g.rounded_rectangle(P(42, 26, 86, 104), radius=22 * k, fill=255)
+        g.line(P(64, 26, 64, 58), fill=0, width=5 * k)
+        g.line(P(42, 58, 86, 58), fill=0, width=5 * k)
     else:
         g.rounded_rectangle(P(24, 50, 46, 78), radius=4 * k, fill=255)
         g.polygon(P(42, 50, 66, 30, 66, 98, 42, 78), fill=255)
@@ -172,9 +178,9 @@ def vgrad(size, top, bottom):
 
 
 def settings_panel():
-    """설정 창 판 (불투명): 청록 반짝이 테두리 + 크림색 안쪽 + 위 '설정' 글자 + 음량 줄 두 칸.
-    760x440 (720p 기준 화면 크기와 1:1). 줄 위치는 TitleScene의 kSliderRow1/2와 맞춘다"""
-    W, H = 760, 440
+    """설정 창 판 (불투명): 청록 반짝이 테두리 + 크림색 안쪽 + 위 '설정' 글자 + 줄 세 칸 (배경음악·효과음·감도).
+    760x530 (720p 기준 화면 크기와 1:1). 줄 위치는 TitleScene의 kSliderRow1/2/3과 맞춘다"""
+    W, H = 760, 530
     img = recolor_outline(glossy(W, H, 48, TEAL, border=9, with_bubbles=False), TEAL_OUTLINE)
     big = img.resize((W * SS, H * SS), Image.LANCZOS)
     k = SS
@@ -182,8 +188,8 @@ def settings_panel():
     mask = rounded((W * k, H * k), inner, 30 * k, (255, 255, 255, 255)).getchannel('A')
     big.paste(vgrad((W * k, H * k), *CREAM_IN), (0, 0), mask)
     big.alpha_composite(rounded((W * k, H * k), inner, 30 * k, None, TEAL_OUTLINE, 5 * k))
-    # 음량 줄 바탕 (가운데 y = 160, 250)
-    for cy in (160, 250):
+    # 줄 바탕 (가운데 y = 160, 250, 340)
+    for cy in (160, 250, 340):
         box = [52 * k, (cy - 36) * k, (W - 52) * k, (cy + 36) * k]
         big.alpha_composite(rounded((W * k, H * k), box, 36 * k, ROW, ROW_LINE, 3 * k))
     img = big.resize((W, H), Image.LANCZOS)
@@ -238,11 +244,13 @@ def main():
         'title_music_off.png': icon_badge('music', True),
         'title_sound.png': icon_badge('sound', False),
         'title_sound_off.png': icon_badge('sound', True),
+        'title_mouse.png': icon_badge('mouse', False),
     }
     groove, fill, knob = slider_parts()
     outputs.update({'title_slider_groove.png': groove, 'title_slider_fill.png': fill, 'title_slider_knob.png': knob,
                     'title_settings_panel.png': settings_panel(), 'title_label_music.png': label('배경음악'),
-                    'title_label_sound.png': label('효과음'), 'title_close.png': menu_button('닫기', 440, 120, 72, with_bubbles=False)})
+                    'title_label_sound.png': label('효과음'),
+                    'title_label_sensitivity.png': label('감도'), 'title_close.png': menu_button('닫기', 440, 120, 72, with_bubbles=False)})
     for name, img in outputs.items():
         img.save(os.path.join(OUT, name))
         print(name, img.size)

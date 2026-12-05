@@ -230,6 +230,7 @@
     <ClInclude Include="Cooking\Ingredient.h" />
     <ClInclude Include="Cooking\IngredientTypes.h" />
     <ClInclude Include="Cooking\BurgerData.h" />
+    <ClInclude Include="Cooking\PattyLook.h" />
     <ClInclude Include="Cooking\IngredientBox.h" />
     <ClInclude Include="Cooking\TrayStack.h" />
     <ClInclude Include="Cooking\CupStack.h" />
