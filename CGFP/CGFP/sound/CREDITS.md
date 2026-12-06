@@ -9,7 +9,7 @@
   - bubbles 'pop', Pop sounds → click (pop1)
   - Boings → flip (bing_01), thud (bung_01)
   - BOING! → unlock
-  - Silly Sound Effects → pickup (plup), drop (blung), burnt (booleh), wrong (blah), angry (uah)
+  - Silly Sound Effects → wrong (blah), angry (uah)
   - 40 CC0 water / splash / slime SFX → pause_off (bubble_02), pour (bubble_03), plop (slime_04), squirt (slime_07)
   - 100 CC0 SFX → bell (bell_01), cooked (bell_02), tray (dishes_01), cup (plop_01), ticket (paper_01)
 - **Kenney RPG Audio** (kenney.nl, CC0) → coins (handleCoins), door_open (doorOpen_1), door_close (doorClose_4)
@@ -19,3 +19,4 @@
   - `Frying_fries_going_in_and_out_of_oil.ogg` (ezwa) → sizzle_loop, fry_in
   - `Zzrrrp_sizzle.ogg` (stephan) → sizzle
   - `Cash_register.ogg` → register
+- **직접 합성** (`tools/make_grab_sounds.py`) → pickup (물방울 '쏙'), drop (조리대에 내려놓는 나무 '탁'), spatula_lift (뒤집개 긁는 쇳소리 + sizzle 뒷부분), patty_place (고기 '퍽'), burnt (타닥 + 치익 + 처지는 '부우웅'), basket_hang (쇠 뜰채 '철컥'), trash (비닐 바스락)

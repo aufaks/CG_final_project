@@ -64,11 +64,7 @@ public:
     }
     void DrawModel(ShaderManager& shaders, const glm::mat4& matrix, const glm::vec3& camera, float opacity = 1.0f) const override {
         PickupObject::DrawModel(shaders, matrix, camera, opacity);
-        if (coral) {
-            const glm::mat4 fill = glm::translate(matrix, glm::vec3(0, 0.045f, 0)) *
-                glm::scale(glm::mat4(1.0f), glm::vec3(0.76f));
-            coral->Draw(shaders, fill, camera, opacity);
-        }
+        if (coral) coral->Draw(shaders, matrix * FillMatrix(), camera, opacity);
     }
     bool CanUseOn(const Player&, const InteractableObject& target) const override {
         const auto* selected = dynamic_cast<const TrayPickup*>(&target);
@@ -94,6 +90,16 @@ public:
     void UpdateHeld(const Player& player) override { UpdateHeldFlatItem(player); }
 
 private:
+    // 담긴 튀김을 그릴 위치. 감자튀김은 봉투 위로 길게 솟게 두고,
+    // 산호는 상자 바닥에 앉히고, 상자 높이(6.2cm) 아래 부분이 벽(±5.2×±3.6cm) 안에 들게 줄인다
+    glm::mat4 FillMatrix() const {
+        if (coral->ingredient.GetType() != IngredientType::Coral)
+            return glm::translate(glm::mat4(1.0f), glm::vec3(0, 0.045f, 0)) * glm::scale(glm::mat4(1.0f), glm::vec3(0.76f));
+        constexpr float scale = 0.64f;
+        const glm::vec3 baseCenter(-0.005f, -0.0018f, -0.01f); // coral.obj 밑동의 가운데·바닥
+        return glm::translate(glm::mat4(1.0f), glm::vec3(0, 0.004f, 0)) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(scale)) * glm::translate(glm::mat4(1.0f), -baseCenter);
+    }
     TrayPickup* tray = nullptr;
     std::optional<CoralBatch> coral;
 };
@@ -245,7 +251,9 @@ inline bool Fryer::ReceiveItem(Player& player, PickupObject& item) {
     if (!CanReceiveItem(item)) return false;
     if (auto* returning = dynamic_cast<FryerBasket*>(&item)) {
         returning->DockAt(*this);
-        SoundManager::PlaySFX(returning->HasCoral() ? "fry_in" : "flip", 0.8f, 0.06f);
+        // 걸이에 걸리는 철컥, 튀김이 담겨 있으면 기름에 잠기는 소리를 조금 작게 함께 낸다
+        SoundManager::PlaySFX("basket_hang", 0.8f, 0.05f);
+        if (returning->HasCoral()) SoundManager::PlaySFX("fry_in", 0.6f, 0.06f);
     } else {
         SoundManager::PlaySFX("fry_in", 0.8f, 0.06f);
         basket->LoadCoral(item.GetSharedModel(), static_cast<const CoralPickup&>(item).GetType());

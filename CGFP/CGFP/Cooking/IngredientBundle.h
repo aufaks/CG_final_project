@@ -24,10 +24,15 @@ public:
 
     bool CanSecondaryInteract(const Player& player) const override { return !player.heldObject && count > 0; }
     void OnSecondaryInteract(Player& player) override {
-        if (!CanSecondaryInteract(player) || !takeOne) return;
+        if (CanSecondaryInteract(player)) TakeOne();
+    }
+    // 하나를 꺼내 씬에 넘긴다 (빈손이면 손에, 빈 뒤집개를 들고 있으면 뒤집개 위에 놓인다)
+    bool TakeOne() {
+        if (count <= 0 || !takeOne) return false;
         takeOne(type);
         if (--count <= 0) Destroy();
         else RefreshBounds();
+        return true;
     }
 
     // 같은 종류의 낱개 재료를 들고 클릭하면 다시 넣는다 (최대 10개). 익히거나 탄 재료는 받지 않는다.

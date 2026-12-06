@@ -416,8 +416,8 @@ void PlayScene::CheckCustomerPaths(const CustomerLayout& layout, const std::vect
 }
 
 namespace {
-// 여닫는 문 세 개. LoadMap(문 생성)과 CutDoorways·SetupCollisions(문 자리)에서 함께 쓴다
-const DoorLayout* const kSwingDoors[] = { &kHallDoor, &kStorageDoor, &kOfficeDoor }; // kMapDoorFiles 앞 세 개와 같은 순서
+// 여닫는 문 네 개. LoadMap(문 생성)과 CutDoorways·SetupCollisions(문 자리)에서 함께 쓴다
+const DoorLayout* const kSwingDoors[] = { &kHallDoor, &kStorageDoor, &kOfficeDoor, &kOfficeFrontDoor }; // kMapDoorFiles 앞 네 개와 같은 순서
 } // namespace
 
 void PlayScene::LoadMap() {
@@ -488,14 +488,16 @@ void PlayScene::LoadMap() {
         pickup->ReturnHereOnDiscard();
         interactions.Add(std::move(pickup));
     }
-    // 여닫는 문 세 개 (홀·창고·사장실). E로 열면 경첩을 축으로 돌아 문 자리가 뚫리고, 다시 누르면 닫힌다.
-    // 문짝은 맵에서 떼어 낸 문 모델(mapDoors 앞 세 개)이고 맵 좌표 그대로라 맵 행렬에 회전만 더해 그린다
+    // 여닫는 문 네 개 (홀·창고·사장실·사장실 앞문). E로 열면 경첩을 축으로 돌아 문 자리가 뚫리고, 다시 누르면 닫힌다.
+    // 문짝은 맵에서 떼어 낸 문 모델(mapDoors 앞 네 개)이고 맵 좌표 그대로라 맵 행렬에 회전만 더해 그린다
     for (size_t i = 0; i < std::size(kSwingDoors); ++i) {
         const DoorLayout& layout = *kSwingDoors[i];
         DoorSwing swing;
         swing.base = mapMatrix;
         swing.hinge = glm::vec3(layout.hinge.x, kFloorY, layout.hinge.y);
         swing.openDegrees = layout.openDegrees;
+        swing.hasBackHinge = layout.backHinge != glm::vec2(0.0f);
+        swing.backHinge = glm::vec3(layout.backHinge.x, kFloorY, layout.backHinge.y);
         auto door = std::make_unique<Door>(Collider(MapToWorld(layout.min), MapToWorld(layout.max)),
                                            i < mapDoors.size() ? mapDoors[i].get() : nullptr, swing,
                                            &collisions, doorGates[i]);
@@ -809,18 +811,28 @@ void PlayScene::Update(float deltaTime) {
     interactions.Update(player, map && (InputManager::IsCursorCaptured() || captureInteract),
                         kInteractionDistance, pickingWalls);
     if (!interactions.Contains(spatulaPickup)) spatulaPickup = nullptr;
-    bool grilling = false;
+    // 지글 소리는 가장 가까운 불판 패티·튀기는 튀김기까지의 거리로 크기를 정한다
+    float sizzleDistance = std::numeric_limits<float>::infinity();
+    const auto hearSizzle = [&](const glm::vec3& source) {
+        sizzleDistance = std::min(sizzleDistance, glm::distance(player.camera.position, source));
+    };
     for (const auto& object : interactions.Objects()) {
         if (auto* pickup = dynamic_cast<PickupObject*>(object.get())) pickup->Update(deltaTime);
         else if (auto* fryer = dynamic_cast<Fryer*>(object.get())) {
             fryer->Update(deltaTime);
-            if (fryer->IsFrying()) grilling = true;
+            if (fryer->IsFrying()) {
+                const Collider bounds = fryer->GetWorldCollider();
+                hearSizzle((bounds.min + bounds.max) * 0.5f);
+            }
         }
         else if (auto* door = dynamic_cast<Door*>(object.get())) door->Update(deltaTime);
         if (auto* ingredient = dynamic_cast<IngredientPickup*>(object.get()); ingredient && ingredient->IsOnGrill())
-            grilling = true;
+            hearSizzle(glm::vec3(ingredient->GetMatrix()[3]));
     }
-    SoundManager::SetLoop("sizzle_loop", grilling, 0.45f); // 불판에 패티가 있거나 튀김기에서 튀기는 동안 지글지글
+    // kSizzleNear 안에서는 그대로, kSizzleFar 밖에서는 들리지 않는다 (사이는 부드럽게 줄어든다)
+    constexpr float kSizzleNear = 2.0f, kSizzleFar = 5.5f;
+    const float sizzleFade = 1.0f - glm::smoothstep(kSizzleNear, kSizzleFar, sizzleDistance);
+    SoundManager::SetLoop("sizzle_loop", sizzleFade > 0.0f, 0.45f * sizzleFade);
     if (pendingIngredient) {
         DispenseIngredient(*pendingIngredient);
         pendingIngredient.reset();
@@ -1170,6 +1182,19 @@ void PlayScene::SetupIngredientBoxes() {
 }
 
 void PlayScene::DispenseIngredient(IngredientType type) {
+    // 빈 뒤집개로 묶음을 떴으면 꺼낸 패티를 손 대신 뒤집개 위에 얹는다
+    auto* spatula = dynamic_cast<SpatulaPickup*>(player.heldObject);
+    if (spatula && !spatula->GetPatty() && type == IngredientType::Patty) {
+        auto model = std::make_unique<Model>();
+        if (!model->LoadObj(IngredientModelPath(type))) {
+            std::cerr << "[PlayScene] 재료 모델을 불러오지 못했습니다.\n";
+            return;
+        }
+        auto patty = std::make_unique<IngredientPickup>(type, std::move(model), spatula->PattyMatrix());
+        spatula->Load(*patty);
+        interactions.Add(std::move(patty));
+        return;
+    }
     if (player.heldObject) return;
     auto model = std::make_unique<Model>();
     if (!model->LoadObj(IngredientModelPath(type))) {
@@ -1601,7 +1626,8 @@ void PlayScene::UpdateCapture(float deltaTime) {
         return;
     }
     if (kitchenCapture) {
-        struct KitchenShot { glm::vec2 feet; float yaw; const char* name; bool doorsOpen = false; float pitch = 0.0f; };
+        struct KitchenShot { glm::vec2 feet; float yaw; const char* name; bool doorsOpen = false; float pitch = 0.0f;
+                             glm::vec2 pushFrom{ 0.0f }; }; // pushFrom: 이 자리에서 E를 누른 것처럼 사장실 앞문을 연 뒤 feet로 옮긴다
         static const KitchenShot kShots[] = {
             { { -2590.0f, 2613.0f }, 0.0f, "kitchen_to_office" },   // 사장실 문 쪽을 본다 (+x)
             { { -2572.0f, 2605.8f }, 90.0f, "kitchen_to_storage" }, // 그릴 앞에서 창고 문 쪽
@@ -1612,6 +1638,17 @@ void PlayScene::UpdateCapture(float deltaTime) {
             { { -2590.0f, 2609.0f }, 270.0f, "hall_door_open", true },
             { { -2578.0f, 2639.0f }, 250.0f, "storage_door_inside" },  // 창고 안에서 창고 문과 문틀을 비스듬히
             { { -2578.0f, 2639.0f }, 250.0f, "storage_door_inside_open", true },
+            { { -2546.6f, 2591.0f }, 90.0f, "office_front_door" },        // 홀에서 사장실 앞문을 정면으로
+            { { -2546.6f, 2591.0f }, 90.0f, "office_front_door_open", true },
+            { { -2546.6f, 2610.0f }, 270.0f, "office_front_door_inside", false, 8.0f }, // 사장실 안에서 닫힌 앞문 (창문·튜브)
+            { { -2546.6f, 2611.0f }, 270.0f, "office_front_door_inside_open", true }, // 사장실 안에서 열린 앞문 너머 홀
+            { { -2608.5f, 2594.0f }, 90.0f, "bathroom_door", false, 8.0f }, // 홀에서 화장실 문 (맵에 붙은 창문 텍스처)
+            // 홀에서 정면으로 본 앞문: 사장실 안에서 밀어 홀 쪽으로 연 것 / 홀에서 밀어 사장실 쪽으로 연 것
+            { { -2546.6f, 2592.5f }, 90.0f, "office_front_to_hall", false, -8.0f, { -2546.6f, 2606.0f } },
+            { { -2546.6f, 2592.5f }, 90.0f, "office_front_to_office", false, -8.0f, { -2546.6f, 2595.0f } },
+            // 사장실 안에서 비스듬히 (사장실 쪽으로 연 문짝과 튜브, 홀 쪽으로 연 문짝)
+            { { -2541.0f, 2612.0f }, 235.0f, "office_front_to_office_inside", false, -8.0f, { -2546.6f, 2595.0f } },
+            { { -2541.0f, 2612.0f }, 235.0f, "office_front_to_hall_inside", false, -8.0f, { -2546.6f, 2606.0f } },
             { { -2570.5f, 2609.2f }, 270.0f, "fryer", false, -38.0f }, // 튀김기 앞에서 내려다보며 바구니·기름을 본다
             { { -2570.5f, 2609.2f }, 270.0f, "fryer_loaded", false, -38.0f }, // 바구니에 산호·감자를 넣은 채로
         };
@@ -1625,6 +1662,15 @@ void PlayScene::UpdateCapture(float deltaTime) {
             player.Spawn(MapToWorld(glm::vec3(shot.feet.x, kFloorY, shot.feet.y)), shot.yaw);
             player.camera.pitch = shot.pitch;
             for (Door* door : swingDoors) if (door) door->SetOpen(shot.doorsOpen);
+            if (shot.pushFrom != glm::vec2(0.0f) && swingDoors[3]) {
+                // 문이 다 닫힌 뒤에 미는 쪽을 정해야 하므로 바로 닫고 연다
+                swingDoors[3]->SetOpen(false);
+                swingDoors[3]->Update(Door::kSwingSeconds);
+                player.Spawn(MapToWorld(glm::vec3(shot.pushFrom.x, kFloorY, shot.pushFrom.y)), shot.yaw);
+                swingDoors[3]->OnInteract(player);
+                player.Spawn(MapToWorld(glm::vec3(shot.feet.x, kFloorY, shot.feet.y)), shot.yaw);
+                player.camera.pitch = shot.pitch;
+            }
             if (std::string_view(shot.name) == "fryer_loaded") { // 왼쪽 바구니엔 산호, 오른쪽엔 감자
                 int index = 0;
                 for (const auto& object : interactions.Objects()) {

@@ -160,8 +160,8 @@ private:
 
     std::unique_ptr<Model> map;
     std::vector<std::unique_ptr<Model>> mapDoors; // kMapDoorFiles 순서. 못 읽은 문은 nullptr
-    std::array<Door*, 3> swingDoors{};  // 여닫는 문 (홀·창고·사장실, interactions 소유). mapDoors 앞 세 개를 돌려 그린다
-    std::array<size_t, 3> doorGates{};  // 그 문들의 문 자리 (collisions의 gate 번호)
+    std::array<Door*, 4> swingDoors{};  // 여닫는 문 (홀·창고·사장실·사장실 앞문, interactions 소유). mapDoors 앞 네 개를 돌려 그린다
+    std::array<size_t, 4> doorGates{};  // 그 문들의 문 자리 (collisions의 gate 번호)
     std::unique_ptr<Model> hatModel; // 스폰지밥 머리에 쓴 집게리아 모자
     std::unique_ptr<Model> sodaDispenser;
     glm::mat4 sodaDispenserMatrix{1.0f};
