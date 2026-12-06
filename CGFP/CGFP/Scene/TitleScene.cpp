@@ -8,6 +8,7 @@
 #include "Render/ResourceManager.h"
 #include "Render/Texture.h"
 #include "Render/TextTexture.h"
+#include "Scene/EndingScene.h"
 #include "Scene/PlayScene.h"
 #include "Scene/SceneManager.h"
 
@@ -113,13 +114,23 @@ void TitleScene::RefreshSlots() {
         slot.exists = SaveManager::Load(i + 1, slot.data);
         slot.button.SetImage(slot.exists ? kSlotCardPath : kSlotCardEmptyPath);
         slot.deleteButton.SetEnabled(slot.exists);
-        TextTexture::Create(slot.title, "슬롯 " + std::to_string(i + 1) +
-                                        (slot.exists ? "   " + std::to_string(slot.data.day) + "일차" : "   비어 있음"),
-                            Pixels(28.0f), true);
-        TextTexture::Create(slot.detail, slot.exists
-                                ? "모은 돈 " + WithCommas(slot.data.money) + "원   ·   " + slot.data.savedAt + " 저장"
-                                : "새 게임을 시작합니다",
-                            Pixels(18.0f), true);
+        // 깬 슬롯은 "게임 클리어!", 영업 도중에 나간 슬롯은 나간 시각과 그때 가진 돈을 보여 준다
+        std::string title = "슬롯 " + std::to_string(i + 1);
+        std::string detail = "새 게임을 시작합니다";
+        if (slot.exists && slot.data.cleared) {
+            title += "   게임 클리어!";
+            detail = "모은 돈 " + WithCommas(slot.data.money) + "원   ·   " + slot.data.savedAt + " 저장";
+        } else if (slot.exists && slot.data.inProgress) {
+            title += "   " + std::to_string(slot.data.day) + "일차  " + slot.data.resumeClock;
+            detail = "가진 돈 " + WithCommas(static_cast<int>(slot.data.resumeMoney)) + "원   ·   " + slot.data.savedAt + " 저장";
+        } else if (slot.exists) {
+            title += "   " + std::to_string(slot.data.day) + "일차";
+            detail = "모은 돈 " + WithCommas(slot.data.money) + "원   ·   " + slot.data.savedAt + " 저장";
+        } else {
+            title += "   비어 있음";
+        }
+        TextTexture::Create(slot.title, title, Pixels(28.0f), true);
+        TextTexture::Create(slot.detail, detail, Pixels(18.0f), true);
         TextTexture::Create(slot.deleteText, "삭제", Pixels(20.0f), true);
     }
 }
@@ -131,7 +142,13 @@ void TitleScene::StartSlot(int slot) {
         data = SaveData{};
         SaveManager::Save(slot, data); // 빈 슬롯은 고르는 순간 세이브 파일을 만든다
     }
-    if (sceneManager) sceneManager->ChangeScene(std::make_unique<PlayScene>(slot));
+    if (!sceneManager) return;
+    if (data.cleared) { // 게임을 깬 슬롯은 7일차 결과(엔딩) 화면으로 연다
+        sceneManager->ChangeScene(std::make_unique<EndingScene>(data.day, data.clearSales, data.clearQuota,
+                                                                Wallet(data.money), slot));
+        return;
+    }
+    sceneManager->ChangeScene(std::make_unique<PlayScene>(slot));
 }
 
 void TitleScene::Update(float deltaTime) {

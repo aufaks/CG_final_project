@@ -25,6 +25,7 @@ struct CustomerLayout {
 // 10~20초마다 입구에서 한 팀(지금은 손님 한 명)을 만든다.
 // TODO: 나중에는 밖에서 돌아다니다가 집게리아로 들어오는 연출로 바꾼다.
 class CustomerManager {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     CustomerManager();
     ~CustomerManager();

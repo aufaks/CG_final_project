@@ -12,6 +12,7 @@
 
 // 주문 관리: 진행 중인 주문 목록. Order는 unique_ptr로 들고 있어서 손님·징징이가 가진 포인터가 바뀌지 않는다.
 class OrderManager {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     void Update(float deltaTime) {
         time += deltaTime;

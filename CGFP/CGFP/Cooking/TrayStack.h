@@ -55,6 +55,7 @@ class TrayPickup;
 
 // 탁자 전체를 조준할 수 있고, 트레이는 윗면 중앙에 놓는다.
 class TrayPlacementSurface : public InteractableObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     TrayPlacementSurface(const Collider& bounds, const glm::vec3& topCenter)
         : bounds(bounds), topCenter(topCenter) {}
@@ -73,6 +74,7 @@ private:
 
 // 트레이의 넓은 윗면이 1인칭 화면에서 보이도록 기울인다.
 class TrayPickup : public PickupObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     // 트레이 기준으로 버거는 왼쪽, 음료는 오른쪽 위에 둔다.
     static constexpr float kBurgerOffsetX = -0.06f;

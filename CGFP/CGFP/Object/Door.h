@@ -20,6 +20,7 @@ struct DoorSwing {
 // 문짝 모델이 있으면 조준 판정과 충돌(CollisionWorld의 gate)이 문짝을 따라 돈다.
 // 모델이 없으면 닫혀 있는 동안에만 문 자리(pickingBounds)가 막힌다
 class Door : public InteractableObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     explicit Door(const Collider& pickingBounds, const Model* model = nullptr, const DoorSwing& swing = DoorSwing(),
                   CollisionWorld* world = nullptr, size_t gate = 0);

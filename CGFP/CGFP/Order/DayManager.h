@@ -4,6 +4,7 @@
 
 // 하루·할당량: Day 번호, 하루 시계(아침 6시부터 계속 흐른다), 오늘 매출, 할당량
 class DayManager {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     static constexpr int kFirstDay = 1;
     static constexpr int kLastDay = 7;
@@ -73,7 +74,7 @@ public:
     // 날짜별 할당량(달러). 날이 갈수록 주문이 커지고(OrderManager::GetDayRule) 해금 메뉴가 붙어 한 그릇 값이 오르니
     // 할당량도 같이 올린다. 1일차는 버거 네댓 개, 7일차는 큰 버거 + 곁들이 예닐곱 개쯤
     static int QuotaForDay(int day) {
-        static constexpr int kQuotas[] = { 50, 70, 100, 130, 170, 210, 260 };
+        static constexpr int kQuotas[] = { 50, 70, 90, 110, 140, 180, 200 };
         constexpr int count = static_cast<int>(sizeof(kQuotas) / sizeof(kQuotas[0]));
         return kQuotas[std::clamp(day, 1, count) - 1];
     }

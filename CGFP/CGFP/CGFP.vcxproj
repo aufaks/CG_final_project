@@ -161,6 +161,7 @@
     <ClCompile Include="Scene\SettingsMenu.cpp" />
     <ClCompile Include="Scene\EndingScene.cpp" />
     <ClCompile Include="Scene\PlayScene.cpp" />
+    <ClCompile Include="Scene\PlaySnapshot.cpp" />
     <ClCompile Include="Render\Mesh.cpp" />
     <ClCompile Include="Render\ResourceManager.cpp" />
     <ClCompile Include="Render\ShaderManager.cpp" />
@@ -191,6 +192,8 @@
     <ClInclude Include="Core\SoundManager.h" />
     <ClInclude Include="Scene\EndingScene.h" />
     <ClInclude Include="Scene\PlayScene.h" />
+    <ClInclude Include="Scene\PlaySnapshot.h" />
+    <ClInclude Include="Scene\PlayAssets.h" />
     <ClInclude Include="Scene\PauseMenu.h" />
     <ClInclude Include="Scene\UnlockMenu.h" />
     <ClInclude Include="Scene\KrustyKrabLayout.h" />

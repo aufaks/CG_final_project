@@ -10,6 +10,7 @@
 
 // 집을 수 있는 물건의 모델, 배치와 피킹 범위를 함께 관리한다.
 class PickupObject : public InteractableObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     PickupObject(std::unique_ptr<Model> model, const glm::mat4& matrix, float dropScale = 1.0f)
         : model(std::move(model)), matrix(matrix), dropScale(dropScale) { UpdateBounds(); }

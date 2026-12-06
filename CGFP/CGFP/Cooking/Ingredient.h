@@ -4,6 +4,7 @@
 
 // 렌더링과 분리된 재료의 종류와 조리 데이터.
 class Ingredient {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     static constexpr float kCookedSeconds = 10.0f;
     static constexpr float kBurntSeconds = 18.0f;

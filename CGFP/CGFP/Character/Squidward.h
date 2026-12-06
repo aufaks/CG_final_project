@@ -15,6 +15,7 @@ struct Order;
 // 동작은 전부 glTF 파일(obj/mixamo/anim/Squidward.gltf, tools/squidward_to_gltf.py가 만든다)의 클립이고,
 // 여기서는 상태에 맞는 클립만 고르고 영수증 타이밍을 맞춘다. 뒤돌아 창구로 가는 움직임도 클립(Root 뼈)에 들어 있다.
 class Squidward : public Object {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     enum class State { Idle, Sigh, TakeOrder, SubmitOrder };
 

@@ -63,6 +63,9 @@
     <ClCompile Include="Scene\PlayScene.cpp">
       <Filter>씬</Filter>
     </ClCompile>
+    <ClCompile Include="Scene\PlaySnapshot.cpp">
+      <Filter>씬</Filter>
+    </ClCompile>
     <ClCompile Include="Render\Mesh.cpp">
       <Filter>렌더링</Filter>
     </ClCompile>
@@ -147,6 +150,12 @@
       <Filter>씬</Filter>
     </ClInclude>
     <ClInclude Include="Scene\PlayScene.h">
+      <Filter>씬</Filter>
+    </ClInclude>
+    <ClInclude Include="Scene\PlaySnapshot.h">
+      <Filter>씬</Filter>
+    </ClInclude>
+    <ClInclude Include="Scene\PlayAssets.h">
       <Filter>씬</Filter>
     </ClInclude>
     <ClInclude Include="Scene\PauseMenu.h">

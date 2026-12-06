@@ -23,6 +23,8 @@
 #include "Render/ResourceManager.h"
 #include "Render/TextTexture.h"
 #include "Scene/KrustyKrabLayout.h"
+#include "Scene/PlayAssets.h"
+#include "Scene/PlaySnapshot.h"
 #include "Scene/SceneManager.h"
 #include "Scene/EndingScene.h"
 #include "Scene/TitleScene.h"
@@ -43,24 +45,8 @@ const char* kSpatulaPath = "obj/imported/spatula-spongebob/SpatulaSpongebob.obj"
 const char* kHatPath = "obj/imported/krusty-krab-hat/KrustyKrabHat.obj";
 constexpr float kHatModelHeight = 1.0f; // 위 OBJ의 바닥(원점) → 꼭대기(+Y) 높이
 constexpr float kSpatulaModelLength = 0.5f; // 위 OBJ의 손잡이 끝(원점) → 날 끝(+Y) 길이
-const char* kTrayPath = "obj/imported/fast-food-tray/FastFoodTray.obj";
-const char* kPlatePath = "obj/props/plate/plate.obj";
+using namespace PlayAssets; // 꺼내는 물건 모델 경로 (세이브 복원도 같이 쓴다)
 const char* kTrashBinPath = "obj/props/trash-bin/trash-bin.obj";
-const char* kCupPath = "obj/props/coke/coke-cup.obj";
-const char* kFryBagPath = "obj/props/coral-fryer/fry-bag.obj";
-const char* kCoralBagPath = "obj/props/coral-fryer/coral-bag.obj";
-const char* CupAccessoryPath(CupAccessory type) {
-    return type == CupAccessory::Lid ? "obj/props/coke/cup-lid.obj" : "obj/props/coke/cup-straw.obj";
-}
-const char* kIngredientModels[] = {
-    "BottomBun.obj", "Patty.obj", "Lettuce.obj", "Cheese.obj", "Pickle.obj",
-    "Tomato.obj", "Onion.obj", "KetchupBottle.obj", "MustardBottle.obj", "TopBun.obj"
-};
-std::string IngredientModelPath(IngredientType type) {
-    if (type == IngredientType::Coral) return "obj/props/coral-fryer/coral.obj";
-    if (type == IngredientType::Potato) return "obj/props/coral-fryer/fries.obj";
-    return std::string("obj/imported/burger-ingredients/") + kIngredientModels[static_cast<int>(type)];
-}
 const char* kPlayerModelPath = "obj/imported/spongebob-squarepants/spongebob_bind.obj";
 const char* kPlayerTexturePath = "obj/imported/spongebob-squarepants/textures/spongebob.png";
 // 뼈대 애니메이션 모델 (Idle·Walk 클립). 없으면 위 OBJ로 그린다
@@ -188,6 +174,9 @@ constexpr float kTicketHighlightRim = 5.0f;   // 주문표 바깥으로 두르�
 constexpr float kTicketHighlightDrop = 10.0f; // 강조한 주문표를 아래로 내리는 정도 (기준 해상도 픽셀)
 constexpr float kServeHighlightSpeed = 2.6f; // 약 2.4초에 한 번 천천히 반짝인다
 constexpr double kMoneyPopupSeconds = 1.6; // 번 돈 "+$금액"이 떠 있는 시간
+// 디버그 모드: Ctrl + ` 로 켜고 끈다. 켜져 있을 때만 테스트용 키(], ←/→, F, 0)가 듣는다.
+// 날짜를 넘겨 PlayScene을 새로 만들어도 유지되게 씬 밖에 둔다
+bool gDebugMode = false;
 constexpr std::int64_t kMissedCustomerFine = 3; // 손님을 놓쳤을 때 떼는 벌금(달러). 평균 주문값($9~20)의 2~3할
 
 // 트레이 위 이쁜이 색·콜라·튀김 (서빙 판정과 받을 손님 찾기에 쓴다)
@@ -206,7 +195,9 @@ TrayExtras TrayExtrasOf(const TrayPickup& tray) {
 }
 } // namespace
 
-PlayScene::PlayScene(int slot) : PlayScene(slot, LoadSlotOrDefault(slot)) {}
+PlayScene::PlayScene(int slot) : PlayScene(slot, LoadSlotOrDefault(slot)) {
+    resumeFromSlot = true; // 영업 도중에 나간 슬롯이면 맵을 읽은 뒤 그 상태를 되살린다
+}
 
 PlayScene::PlayScene(int slot, const SaveData& saved) : PlayScene(slot, saved.day, Wallet(saved.money)) {}
 
@@ -244,6 +235,19 @@ void PlayScene::Enter() {
     unlocksPlaced = {};
     fryerPlaced = false;
     unlockOpen = false;
+    char snapshotDir[512] = {};
+    if (GetEnvironmentVariableA("CGFP_SNAPSHOT_TEST", snapshotDir, sizeof(snapshotDir)) > 0) {
+        // 세이브 왕복 시험: 두 단계 모두 7일차, 전부 해금, 오프닝 컷신 없이 시작한다
+        snapshotTestDir = snapshotDir;
+        char phase[16] = {};
+        GetEnvironmentVariableA("CGFP_SNAPSHOT_PHASE", phase, sizeof(phase));
+        snapshotTestLoad = std::string_view(phase) == "load";
+        saveData.introSeen = true;
+        unlocks.fill(true);
+        dayManager.day = DayManager::kLastDay;
+        dayManager.quota = DayManager::QuotaForDay(dayManager.day);
+        orderManager.day = dayManager.day;
+    }
     SaveDayStart(); // 새 날이 시작됐으니 바로 저장해 둔다 (정산 뒤 게임을 꺼도 다음 날부터 이어 한다)
     customersLoaded = customerManager.LoadModels();
     if (!customersLoaded) std::cerr << "[PlayScene] 손님 모델을 하나도 불러오지 못했습니다.\n";
@@ -271,7 +275,7 @@ void PlayScene::Enter() {
     }
     krabsCapture = !captureDir.empty() && !cutsceneCapture && !kitchenCapture && !ordersCapture && !paydayCapture &&
                    GetEnvironmentVariableA("CGFP_CAPTURE_KRABS", nullptr, 0) > 0;
-    InputManager::SetCursorCaptured(captureDir.empty()); // 캡처 모드에선 마우스가 카메라를 돌리지 않게
+    InputManager::SetCursorCaptured(captureDir.empty() && snapshotTestDir.empty()); // 캡처·시험 모드에선 마우스가 카메라를 돌리지 않게
     // 캡처 모드는 예전 장면(튀김기 등)을 그대로 찍게 모두 해금한다. CGFP_CAPTURE_LOCKED가 있으면 잠근 채로
     unlockCapture = !captureDir.empty() && !cutsceneCapture && GetEnvironmentVariableA("CGFP_CAPTURE_UNLOCK", nullptr, 0) > 0;
     if (!captureDir.empty() && !unlockCapture && GetEnvironmentVariableA("CGFP_CAPTURE_LOCKED", nullptr, 0) == 0) unlocks.fill(true);
@@ -289,7 +293,26 @@ void PlayScene::Enter() {
     };
 }
 
-// 날짜와 "그날 영업을 시작할 때의" 잔액을 저장한다. 영업 도중에 나가면 그날을 처음부터 다시 한다
+// 영업 도중에 나가면(타이틀로, 게임 끄기) 그 순간의 시각·돈·물건·손님을 save/slot<번호>.state에 쓰고,
+// 다음에 슬롯을 고르면 맵을 읽은 뒤 그대로 되살린다 (PlaySnapshot).
+// 그날이 끝나 정산 화면이나 다른 날로 넘어갈 때와 오프닝 컷신 중에는 도중 상태가 없으니 지운다
+void PlayScene::SaveProgress() {
+    if (saveSlot <= 0 || !captureDir.empty()) return;
+    if (!map && !dayEnded) return; // 맵을 읽기 전에 나갔다: 지난번 도중 상태를 그대로 둔다
+    const bool openingCutscene = introActive && cutsceneKind == CutsceneKind::Opening;
+    if (!dayEnded && !openingCutscene && PlaySnapshot::Save(*this, SaveManager::StatePath(saveSlot))) {
+        saveData.inProgress = true;
+        saveData.resumeClock = dayManager.GetClockText();
+        saveData.resumeMoney = wallet.GetBalance();
+        return;
+    }
+    SaveManager::DeleteState(saveSlot);
+    saveData.inProgress = false;
+    saveData.resumeClock.clear();
+    saveData.resumeMoney = 0;
+}
+
+// 날짜와 "그날 영업을 시작할 때의" 잔액을 저장한다. 정산 뒤 게임오버로 다시 시작하면 이 상태에서 그날을 처음부터 한다
 void PlayScene::SaveDayStart() {
     if (saveSlot <= 0) return;
     saveData.day = dayManager.day;
@@ -303,6 +326,7 @@ void PlayScene::SaveDayStart() {
 }
 
 void PlayScene::Exit() {
+    SaveProgress(); // 영업 도중이면 지금 상태(시각·물건·손님)를 따로 저장한다
     SaveDayStart(); // 타이틀로 가거나 게임을 끌 때 저장한다
     SoundManager::StopAllLoops();
     SoundManager::SetBGMDucked(false);
@@ -505,6 +529,7 @@ void PlayScene::LoadMap() {
     if (spatula) {
         auto pickup = std::make_unique<SpatulaPickup>(std::move(spatula), spatulaMatrix);
         pickup->ReturnHereOnDiscard();
+        pickup->saveKey = SaveKey::kSpatula;
         spatulaPickup = pickup.get();
         interactions.Add(std::move(pickup));
     }
@@ -522,6 +547,7 @@ void PlayScene::LoadMap() {
         auto pickup = std::make_unique<IngredientPickup>(type, std::move(bottle), bottleMatrix,
             mapScale * kBottleScale);
         pickup->ReturnHereOnDiscard();
+        pickup->saveKey = SaveKey::kSauce + i;
         interactions.Add(std::move(pickup));
     }
     // 여닫는 문 네 개 (홀·창고·사장실·사장실 앞문). E로 열면 경첩을 축으로 돌아 문 자리가 뚫리고, 다시 누르면 닫힌다.
@@ -537,6 +563,7 @@ void PlayScene::LoadMap() {
         auto door = std::make_unique<Door>(Collider(MapToWorld(layout.min), MapToWorld(layout.max)),
                                            i < mapDoors.size() ? mapDoors[i].get() : nullptr, swing,
                                            &collisions, doorGates[i]);
+        door->saveKey = SaveKey::kDoor + static_cast<int>(i);
         swingDoors[i] = door.get();
         interactions.Add(std::move(door));
     }
@@ -563,11 +590,14 @@ void PlayScene::LoadMap() {
     for (float x : kGrillX)
         for (float z : kGrillZ)
             grillPositions.push_back(MapToWorld(glm::vec3(x, kGrillY, z)));
-    interactions.Add(std::make_unique<Grill>(
-        Collider(MapToWorld(kGrillMin), MapToWorld(kGrillMax)), std::move(grillPositions)));
+    auto grill = std::make_unique<Grill>(Collider(MapToWorld(kGrillMin), MapToWorld(kGrillMax)), std::move(grillPositions));
+    grill->saveKey = SaveKey::kGrill;
+    interactions.Add(std::move(grill));
     // 그릴 왼쪽 조리대의 실제 메시 범위와 윗면 높이(OBJ 원본 좌표).
-    interactions.Add(std::make_unique<TrayPlacementSurface>(
-        Collider(MapToWorld(kWorktopMin), MapToWorld(kWorktopMax)), MapToWorld(kWorktopCenter)));
+    auto worktop = std::make_unique<TrayPlacementSurface>(
+        Collider(MapToWorld(kWorktopMin), MapToWorld(kWorktopMax)), MapToWorld(kWorktopCenter));
+    worktop->saveKey = SaveKey::kWorktop;
+    interactions.Add(std::move(worktop));
     squidward.Place(MapToWorld(kSquidwardFeetInObj), kSquidwardYaw);
     if (customersLoaded) SetupCustomers();
     // 새 게임이면 오프닝 컷신부터. 이어 하기와 플레이어 자세 캡처 모드에선 건너뛴다
@@ -723,7 +753,8 @@ void PlayScene::SetupCollisions() {
 }
 
 void PlayScene::Update(float deltaTime) {
-    if (cutsceneCapture) deltaTime = 1.0f / 30.0f; // 캡처는 컴퓨터 속도와 상관없이 같은 장면이 찍히게
+    if (cutsceneCapture || !snapshotTestDir.empty()) deltaTime = 1.0f / 30.0f; // 캡처는 컴퓨터 속도와 상관없이 같은 장면이 찍히게
+    if (snapshotTestShot > 0) return; // 세이브 시험: 저장한(되살린) 순간 그대로 화면을 찍는다
     const double now = glfwGetTime();
     const double clockDelta = now - lastClockUpdate;
     lastClockUpdate = now; // 컷신 동안에도 갱신해 둬야 컷신이 끝난 뒤 시계가 한꺼번에 튀지 않는다
@@ -732,13 +763,20 @@ void PlayScene::Update(float deltaTime) {
         return;
     }
 
-    // 테스트용: ] 키를 누르면 $100을 받는다 (오늘 매출로는 치지 않는다). 해금 창이 떠 있어도 된다
-    if (map && !paused && InputManager::GetKeyDown(GLFW_KEY_RIGHT_BRACKET) && wallet.Add(100)) {
+    // 디버그 모드 켜기·끄기: Ctrl + `
+    const bool ctrlDown = InputManager::GetKey(GLFW_KEY_LEFT_CONTROL) || InputManager::GetKey(GLFW_KEY_RIGHT_CONTROL);
+    if (map && ctrlDown && InputManager::GetKeyDown(GLFW_KEY_GRAVE_ACCENT)) {
+        gDebugMode = !gDebugMode;
+        SoundManager::PlaySFX(gDebugMode ? "pause_on" : "pause_off");
+        std::cout << "[PlayScene] 디버그 모드 " << (gDebugMode ? "켬" : "끔") << std::endl;
+    }
+    // 디버그: ] 키를 누르면 $100을 받는다 (오늘 매출로도 쳐서 할당량 진행이 오른다). 해금 창이 떠 있어도 된다
+    if (gDebugMode && map && !paused && InputManager::GetKeyDown(GLFW_KEY_RIGHT_BRACKET) && wallet.Add(100)) {
         bonusToday += 100;
         SoundManager::PlaySFX("coins", 0.8f, 0.05f);
     }
-    // 테스트용: 0 키를 누르면 시계가 자정(AM 12:00)으로 가서 정산 컷신이 강제로 시작된다
-    if (map && !paused && !unlockOpen && (InputManager::GetKeyDown(GLFW_KEY_0) || InputManager::GetKeyDown(GLFW_KEY_KP_0)))
+    // 디버그: 0 키를 누르면 시계가 자정(AM 12:00)으로 가서 정산 컷신이 강제로 시작된다
+    if (gDebugMode && map && !paused && !unlockOpen && (InputManager::GetKeyDown(GLFW_KEY_0) || InputManager::GetKeyDown(GLFW_KEY_KP_0)))
         dayManager.SkipToMidnight();
     if (unlockOpen && unlockCapture && map) UpdateCapture(deltaTime); // 캡처 중엔 창을 띄운 채로 찍는다
     if (unlockOpen) { // 해금 창이 떠 있는 동안엔 영업 시간도 멈춘다
@@ -802,10 +840,12 @@ void PlayScene::Update(float deltaTime) {
         }
         return;
     }
-    const int dayOffset = static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_RIGHT)) -
+    // 디버그: ← / → 로 전날·다음 날로 넘어간다
+    const int dayOffset = !gDebugMode ? 0 : static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_RIGHT)) -
         static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_LEFT));
     const int requestedDay = dayManager.day + dayOffset;
     if (sceneManager && dayOffset != 0 && requestedDay >= DayManager::kFirstDay && requestedDay <= DayManager::kLastDay) {
+        dayEnded = true;
         sceneManager->ChangeScene(std::make_unique<PlayScene>(saveSlot, requestedDay, wallet));
         return;
     }
@@ -816,6 +856,21 @@ void PlayScene::Update(float deltaTime) {
     if (!loadAttempted) { // 실패해도 매 프레임 다시 읽지 않는다
         loadAttempted = true;
         LoadMap();
+        // 영업 도중에 나간 슬롯: 시각·물건·손님을 나갈 때 그대로 되살린다 ("N일차 시작!" 글자는 띄우지 않는다)
+        if (map && resumeFromSlot && saveSlot > 0 && captureDir.empty() && saveData.inProgress &&
+            PlaySnapshot::Load(*this, SaveManager::StatePath(saveSlot))) {
+            startBannerTime = -1.0f;
+            wasShopOpen = dayManager.IsOpen();
+        }
+        if (map && snapshotTestLoad) { // 세이브 시험 되살리기 단계: 되살린 그대로 다시 저장하고 화면을 찍는다
+            const bool loaded = PlaySnapshot::Load(*this, snapshotTestDir + "/a.state");
+            const bool saved = PlaySnapshot::Save(*this, snapshotTestDir + "/b.state");
+            std::cout << "[PlaySnapshot] 시험 되살리기 " << (loaded ? "완료" : "실패") << ", 다시 저장 " << (saved ? "완료" : "실패")
+                      << std::endl;
+            startBannerTime = -1.0f;
+            snapshotTestShot = 1;
+            return;
+        }
         lastClockUpdate = glfwGetTime();
     } else if (map) {
         dayManager.Update(clockDelta);
@@ -829,6 +884,7 @@ void PlayScene::Update(float deltaTime) {
             SetupPayday();
             return;
         } else if (dayManager.IsFinished() && !krabsLoaded && sceneManager) { // 집게사장 모델이 없으면 예전처럼 바로 정산
+            dayEnded = true;
             sceneManager->ChangeScene(std::make_unique<EndingScene>(
                 dayManager.day, TodaySales(), dayManager.quota, wallet, saveSlot));
             return;
@@ -848,7 +904,7 @@ void PlayScene::Update(float deltaTime) {
         return;
     }
     // 디버그: F 키로 앉아 있는 손님 모두에게 밥을 준다 (정식 서빙은 트레이를 들고 손님을 좌클릭)
-    if (InputManager::GetKeyDown(GLFW_KEY_F)) customerManager.StartEatingAll();
+    if (gDebugMode && InputManager::GetKeyDown(GLFW_KEY_F)) customerManager.StartEatingAll();
     player.Update(deltaTime);
     if (krabsLoaded) krabs.Update(deltaTime);
     interactions.Update(player, map && (InputManager::IsCursorCaptured() || captureInteract),
@@ -908,6 +964,30 @@ void PlayScene::Update(float deltaTime) {
     if (map) customerManager.Update(deltaTime, dayManager.IsOpen());
     ClearLeftTrays();
     if (squidwardLoaded) squidward.Update(deltaTime);
+    if (map && !snapshotTestDir.empty() && !snapshotTestLoad && PlaySnapshot::UpdateTest(*this, deltaTime)) {
+        startBannerTime = -1.0f;
+        snapshotTestShot = 1; // 저장한 순간을 이번 프레임에 찍는다
+    }
+}
+
+void PlayScene::UpdateSnapshotTestShots(int width, int height) {
+    // 1) 플레이어 시점 그대로, 2) 홀(손님 자리)을 보는 시점. 다 찍으면 끝낸다
+    if (snapshotTestShot <= 0) return;
+    const std::string phase = snapshotTestLoad ? "load" : "save";
+    captureDir = snapshotTestDir;
+    captureName = phase + (snapshotTestShot == 1 ? "_player" : "_hall");
+    SaveCapture(width, height);
+    captureDir.clear();
+    if (snapshotTestShot == 1) {
+        snapshotTestShot = 2;
+        player.heldObject = nullptr; // 손에 든 물건이 홀 시점을 가리지 않게 (저장은 이미 끝났다)
+        player.SetView(Player::View::FirstPerson);
+        player.Spawn(MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f)), kSpawnYaw);
+        player.camera.pitch = -12.0f;
+        player.Teleport(player.transform.position);
+    } else if (sceneManager) {
+        sceneManager->RequestQuit();
+    }
 }
 
 void PlayScene::SetupTrayStack() {
@@ -1034,6 +1114,7 @@ void PlayScene::SetupCoralFryer() {
         return glm::scale(base, glm::vec3(mapScale / kFryerPartAssetScale));
     };
     Fryer* previous = nullptr;
+    int wellIndex = 0; // 세이브 키 (기름칸·뜰채 짝 번호)
     for (const auto& well : kFryerWells) {
         auto oil = std::make_unique<Model>();
         auto basket = std::make_unique<Model>();
@@ -1046,8 +1127,12 @@ void PlayScene::SetupCoralFryer() {
         auto* station = fryer.get();
         if (previous) { previous->SetPartner(station); station->SetPartner(previous); }
         previous = station;
+        fryer->saveKey = SaveKey::kFryer + wellIndex;
         interactions.Add(std::move(fryer));
-        interactions.Add(std::make_unique<FryerBasket>(std::move(basket), *station));
+        auto fryerBasket = std::make_unique<FryerBasket>(std::move(basket), *station);
+        fryerBasket->saveKey = SaveKey::kFryerBasket + wellIndex;
+        ++wellIndex;
+        interactions.Add(std::move(fryerBasket));
         interactions.Add(std::make_unique<FryerValve>(std::move(valve), placement(well.valve), *station));
     }
 }
@@ -1057,7 +1142,7 @@ void PlayScene::DispenseFryBag(const char* path) {
     auto model = std::make_unique<Model>();
     if (!model->LoadObj(path)) return;
 
-    auto bag = std::make_unique<FryBag>(std::move(model));
+    auto bag = std::make_unique<FryBag>(std::move(model), std::string_view(path) == kCoralBagPath);
     bag->OnInteract(player);
     bag->UpdateHeld(player);
     interactions.Add(std::move(bag));
@@ -1121,7 +1206,7 @@ void PlayScene::SetupColaStation() {
         sodaDispenser = std::move(dispenserModel);
 
         auto cola = std::make_shared<Model>();
-        if (cola->LoadObj("obj/props/coke/cola-surface.obj")) {
+        if (cola->LoadObj(kColaSurfacePath)) {
             // 왼쪽 빨간 버튼부터 아래 받침대 사이의 컵을 대는 부분.
             const Collider nozzle = Collider::FromLocalBounds(glm::vec3(-2.10f, 4.58f, 0.38f),
                 glm::vec3(-0.90f, 6.90f, 1.52f), sodaDispenserMatrix);
@@ -1545,11 +1630,13 @@ void PlayScene::Render() {
         if (player.IsFirstPerson()) DrawCrosshair(width, height);
         DrawStartBanner(width, height);
         DrawPaydayHint(width, height);
+        DrawDebugBadge(width, height);
     }
     if (unlockOpen) unlockMenu.Draw(ui, width, height, wallet.GetBalance(), unlocks);
     if (paused) pauseMenu.Draw(ui, width, height);
     if (paused && pauseSettingsOpen) settingsMenu.Draw(ui, width, height);
     if (captureSaveThisFrame) SaveCapture(width, height);
+    UpdateSnapshotTestShots(width, height);
 }
 
 namespace {
@@ -2046,6 +2133,22 @@ void PlayScene::DrawCrosshair(int width, int height) {
             if (bundle) drawCount(1); // 우클릭은 하나씩 꺼낸다
         }
     }
+    ui.End();
+}
+
+// 디버그 모드가 켜져 있으면 왼쪽 위에 빨간 "디버그 모드" 표시와 키 안내를 띄운다
+void PlayScene::DrawDebugBadge(int width, int height) {
+    if (!gDebugMode) return;
+    if (!debugBadgeText.IsLoaded())
+        TextTexture::Create(debugBadgeText, "디버그 모드     ] 돈 +100     방향키 좌우 날짜     F 밥 주기     0 자정", 28, true);
+    if (!debugBadgeText.IsLoaded()) return;
+    const float scale = std::min(width / 1280.0f, height / kUIReferenceHeight);
+    const float textScale = 0.5f * scale;
+    const glm::vec2 size(debugBadgeText.GetWidth() * textScale, debugBadgeText.GetHeight() * textScale);
+    const glm::vec4 card(16.0f * scale, 16.0f * scale, size.x + 24.0f * scale, size.y + 12.0f * scale);
+    ui.Begin(width, height);
+    ui.DrawRect(card, glm::vec4(0.55f, 0.05f, 0.05f, 0.8f));
+    ui.DrawTexture(debugBadgeText, glm::vec4(card.x + 12.0f * scale, card.y + 6.0f * scale, size), glm::vec4(1.0f));
     ui.End();
 }
 
@@ -2752,8 +2855,12 @@ void PlayScene::DrawIntroOverlay(int width, int height) {
                      glm::vec4(tag.x + (tag.z - nameSize.x) * 0.5f, tag.y + (tag.w - nameSize.y) * 0.5f, nameSize),
                      glm::vec4(1.0f, 1.0f, 1.0f, fade), 2.0f);
 
-        // 대사: 한 글자씩. 다 나온 글자는 그대로, 지금 나오는 글자는 살짝 아래에서 떠오르며 진해진다
-        const glm::vec2 textSize(introLineText.GetWidth() * textScale, introLineText.GetHeight() * textScale);
+        // 대사: 한 글자씩. 다 나온 글자는 그대로, 지금 나오는 글자는 제자리에서 진해진다
+        // 긴 대사는 상자 안(양옆 72px 여백)에 들어오도록 글자를 줄인다
+        const float maxTextWidth = box.z - 144.0f * scale;
+        const float lineWidth = introLineText.GetWidth() * textScale;
+        const float fit = lineWidth > maxTextWidth ? maxTextWidth / lineWidth : 1.0f;
+        const glm::vec2 textSize(lineWidth * fit, introLineText.GetHeight() * textScale * fit);
         const glm::vec2 textPos(box.x + 72.0f * scale, box.y + box.w * 0.47f - textSize.y * 0.5f);
         const float revealed = intro.RevealedCharacters(*line);
         const size_t count = introLineEdges.size();
@@ -2763,16 +2870,14 @@ void PlayScene::DrawIntroOverlay(int width, int height) {
         drawOutlined(introLineText, glm::vec4(textPos, textSize), textColor, 2.0f, 0.0f, shownEdge);
         if (shown < count) {
             const float appear = revealed - static_cast<float>(shown); // 0 → 1
-            const float rise = (1.0f - appear) * 6.0f * scale;
-            drawOutlined(introLineText, glm::vec4(textPos.x, textPos.y + rise, textSize),
+            drawOutlined(introLineText, glm::vec4(textPos, textSize),
                          glm::vec4(1.0f, 1.0f, 1.0f, fade * appear), 2.0f, shownEdge, introLineEdges[shown]);
         }
 
-        if (shown >= count && introNextText.IsLoaded()) { // 다 나오면 오른쪽 아래에서 ▼가 통통 튄다
-            const float bounce = std::abs(std::sin(static_cast<float>(glfwGetTime()) * 4.0f)) * 4.0f * scale;
+        if (shown >= count && introNextText.IsLoaded()) { // 다 나오면 오른쪽 아래에 ▼를 띄운다
             const glm::vec2 size(introNextText.GetWidth() * textScale, introNextText.GetHeight() * textScale);
             drawOutlined(introNextText, glm::vec4(box.x + box.z - size.x - 40.0f * scale,
-                                                  box.y + box.w - size.y - 24.0f * scale - bounce, size),
+                                                  box.y + box.w - size.y - 24.0f * scale, size),
                          glm::vec4(1.0f, 0.88f, 0.35f, fade), 1.5f);
         }
     }
@@ -2847,8 +2952,8 @@ void PlayScene::SeatKrabs() {
 }
 
 std::int64_t PlayScene::TodaySales() const {
-    // 해금에 쓴 돈은 매출에서 빼지 않고, ] 키로 받은 돈은 매출로 치지 않는다
-    return wallet.GetBalance() - openingBalance + spentToday - bonusToday;
+    // 해금에 쓴 돈은 매출에서 빼지 않는다. ] 키로 받은 돈도 매출로 친다
+    return wallet.GetBalance() - openingBalance + spentToday;
 }
 
 void PlayScene::SetupPayday() {
@@ -2950,6 +3055,7 @@ void PlayScene::EndPayday() {
         if (sceneManager) sceneManager->RequestQuit();
         return;
     }
+    dayEnded = true; // 그날은 끝났다: 도중 상태 파일을 지운다
     if (sceneManager)
         sceneManager->ChangeScene(std::make_unique<EndingScene>(dayManager.day, paydaySales, dayManager.quota, wallet, saveSlot));
 }

@@ -8,6 +8,7 @@ class SpatulaPickup;
 
 // 불판은 빈 조리 위치에 패티를 배치한다.
 class Grill : public InteractableObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     Grill(const Collider& bounds, std::vector<glm::vec3> positions)
         : bounds(bounds), positions(std::move(positions)), patties(this->positions.size(), nullptr) {}
@@ -51,6 +52,7 @@ private:
 
 // 뒤집개는 재료 하나(안 익은 패티·소스통 제외)를 떠서 접시나 그릴로 옮긴다.
 class SpatulaPickup : public PickupObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     SpatulaPickup(std::unique_ptr<Model> model, const glm::mat4& matrix)
         : PickupObject(std::move(model), matrix) {}

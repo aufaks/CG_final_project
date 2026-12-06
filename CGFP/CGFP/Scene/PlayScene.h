@@ -36,6 +36,7 @@ class TrayPickup;
 enum class CupAccessory;
 
 class PlayScene : public Scene {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     // slot: 세이브 슬롯 번호(1~3). 0이면 저장하지 않는다 (캡처 모드)
     // 슬롯만 주면 세이브 파일에 적힌 날짜와 잔액으로 시작한다
@@ -94,6 +95,19 @@ private:
     void DrawShiftHud(int width, int height);
     PlayScene(int slot, const SaveData& saved);
     void SaveDayStart();
+    // 영업 도중 상태(시각·물건·손님)를 슬롯 옆 .state 파일에 저장한다 (Exit). 그날이 끝나 씬을 떠나면 지운다
+    void SaveProgress();
+    bool resumeFromSlot = false; // 슬롯을 골라 들어왔다: 맵을 읽은 뒤 저장된 도중 상태가 있으면 되살린다
+    // 점검용 세이브 왕복 시험: CGFP_SNAPSHOT_TEST=<폴더>, CGFP_SNAPSHOT_PHASE=save|load.
+    // save는 물건·손님을 만들어 두고 <폴더>/a.state에 저장한 뒤 화면을 찍고, load는 맵을 읽자마자 a.state를 되살려
+    // 곧바로 b.state로 다시 저장하고 같은 시점에서 화면을 찍는다 (두 파일·두 그림이 같아야 한다)
+    std::string snapshotTestDir;
+    bool snapshotTestLoad = false;
+    float snapshotTestClock = 0.0f;
+    float snapshotTestDropAt = -1.0f;
+    int snapshotTestShot = 0; // 0 아직, 1 플레이어 시점, 2 홀 시점 찍을 차례
+    void UpdateSnapshotTestShots(int width, int height); // Render 끝에서 부른다
+    bool dayEnded = false;       // 그날이 끝나서(정산·날짜 이동) 씬을 떠난다: 도중 상태를 지운다
     void DrawCrosshair(int width, int height);
     // 점검용 캡처 모드: 환경 변수 CGFP_CAPTURE=<폴더>로 실행하면 플레이어를 앞·뒤에서 정해 둔 자세로 찍어
     // <폴더>/player_*.ppm으로 저장하고 종료한다 (팔 자세 같은 걸 실제 렌더링으로 확인할 때)
@@ -129,6 +143,8 @@ private:
     bool paydayCoinsPlayed = false, paydayVerdictPlayed = false;
     glm::vec3 paydaySpongeFeet{ 0.0f };
     Texture paydayHintText;
+    Texture debugBadgeText; // 디버그 모드 표시 (DrawDebugBadge가 처음 그릴 때 만든다)
+    void DrawDebugBadge(int width, int height);
     // 정산 점검용 캡처: CGFP_CAPTURE=<폴더>와 CGFP_CAPTURE_PAYDAY=pass|fail을 주면 사장실의 집게사장 →
     // 영업 끝 안내 → 정산 컷신을 찍고 종료한다
     bool paydayCapture = false;
@@ -200,7 +216,7 @@ private:
     SaveData saveData;
     OrderManager orderManager;
     Wallet wallet;
-    const std::int64_t openingBalance;
+    std::int64_t openingBalance; // 그날 영업을 시작할 때 잔액 (세이브에서 도중 상태를 되살리면 바뀐다)
     DayManager dayManager;
     double lastClockUpdate = 0.0;
     CustomerManager customerManager;
@@ -216,7 +232,7 @@ private:
     UnlockFlags unlocksPlaced{};           // 그중 맵에 이미 놓은 것
     bool fryerPlaced = false;              // 튀김기 기름칸·바구니·밸브 (해금과 상관없이 늘 놓는다)
     std::int64_t spentToday = 0;           // 오늘 해금에 쓴 돈 (오늘 매출 계산에서 빼지 않는다)
-    std::int64_t bonusToday = 0;           // 오늘 ] 키로 받은 돈 (오늘 매출로 치지 않는다)
+    std::int64_t bonusToday = 0;           // 오늘 ] 키로 받은 돈 (매출로도 치지만, 그날을 다시 해도 이 돈은 남긴다)
     InteractionSystem interactions;
     PickupObject* spatulaPickup = nullptr; // interactables가 소유하는 동안에만 유효
     std::optional<IngredientType> pendingIngredient;

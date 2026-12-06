@@ -69,6 +69,7 @@ private:
 // 손님 NPC. 애니메이션은 Animator가 클립을 재생하고, 여기서는 상태에 맞는 클립만 고른다.
 // transform.position은 발 위치, 정면은 rotation.y 방향 (yaw 0 = +Z).
 class Customer : public Object {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     enum class Anim { Idle, Walk, Sit };
 

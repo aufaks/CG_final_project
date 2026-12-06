@@ -106,6 +106,18 @@ bool ReadBool(const std::map<std::string, std::string>& values, const std::strin
     return true;
 }
 
+bool ReadInt64(const std::map<std::string, std::string>& values, const std::string& key, std::int64_t& out) {
+    const auto it = values.find(key);
+    if (it == values.end()) return false;
+    std::string digits;
+    for (char c : it->second) if (c != '_') digits += c;
+    char* end = nullptr;
+    const long long value = std::strtoll(digits.c_str(), &end, 10);
+    if (digits.empty() || *end != '\0') return false;
+    out = value;
+    return true;
+}
+
 bool ReadString(const std::map<std::string, std::string>& values, const std::string& key, std::string& out) {
     const auto it = values.find(key);
     return it != values.end() && Unquote(it->second, out);
@@ -146,6 +158,12 @@ bool Load(int slot, SaveData& out) {
     ReadBool(values, "unlocks.fries", out.friesUnlocked);
     ReadBool(values, "unlocks.coral_fries", out.coralFriesUnlocked);
     ReadBool(values, "unlocks.pretty_burger", out.prettyBurgerUnlocked);
+    ReadBool(values, "resume.in_progress", out.inProgress);
+    ReadString(values, "resume.clock", out.resumeClock);
+    ReadInt64(values, "resume.money", out.resumeMoney);
+    ReadBool(values, "clear.cleared", out.cleared);
+    ReadInt64(values, "clear.sales", out.clearSales);
+    ReadInt64(values, "clear.quota", out.clearQuota);
     ReadString(values, "meta.saved_at", out.savedAt);
     if (out.day < 1) out.day = 1;
     return true;
@@ -168,8 +186,18 @@ bool Save(int slot, SaveData& data) {
          << "cola = " << (data.colaUnlocked ? "true" : "false") << "\n"
          << "fries = " << (data.friesUnlocked ? "true" : "false") << "\n"
          << "coral_fries = " << (data.coralFriesUnlocked ? "true" : "false") << "\n"
-         << "pretty_burger = " << (data.prettyBurgerUnlocked ? "true" : "false") << "\n\n"
-         << "[meta]\n"
+         << "pretty_burger = " << (data.prettyBurgerUnlocked ? "true" : "false") << "\n\n";
+    if (data.inProgress)
+        text << "[resume]\n"
+             << "in_progress = true\n"
+             << "clock = " << Quote(data.resumeClock) << "\n"
+             << "money = " << data.resumeMoney << "\n\n";
+    if (data.cleared)
+        text << "[clear]\n"
+             << "cleared = true\n"
+             << "sales = " << data.clearSales << "\n"
+             << "quota = " << data.clearQuota << "\n\n";
+    text << "[meta]\n"
          << "saved_at = " << Quote(data.savedAt) << "\n";
 
     // 임시 파일에 다 쓴 뒤 바꿔 넣어서, 쓰다가 꺼져도 이전 세이브가 깨지지 않게 한다
@@ -194,8 +222,19 @@ bool Save(int slot, SaveData& data) {
 
 bool Delete(int slot) {
     if (!ValidSlot(slot)) return false;
+    DeleteState(slot);
     std::error_code error;
     return std::filesystem::remove(SlotPath(slot), error);
+}
+
+std::string StatePath(int slot) {
+    return std::string(kSaveDirectory) + "/slot" + std::to_string(slot) + ".state";
+}
+
+bool DeleteState(int slot) {
+    if (!ValidSlot(slot)) return false;
+    std::error_code error;
+    return std::filesystem::remove(StatePath(slot), error);
 }
 
 } // namespace SaveManager

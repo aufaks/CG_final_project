@@ -9,6 +9,7 @@
 // 창고 상자에서 꺼낸 재료 묶음. 같은 재료 모델을 격자로 쌓아 그린다.
 // 좌클릭으로 통째로 들고, 바닥에 놓인 묶음은 우클릭으로 하나씩 꺼낸다.
 class IngredientBundle : public PickupObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     static constexpr int kCapacity = 10;
 

@@ -37,8 +37,11 @@ struct CoralBatch {
 };
 
 class FryBag : public PickupObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
-    explicit FryBag(std::unique_ptr<Model> model) : PickupObject(std::move(model), glm::mat4(1.0f)) {}
+    explicit FryBag(std::unique_ptr<Model> model, bool coralBox = false)
+        : PickupObject(std::move(model), glm::mat4(1.0f)), coralBox(coralBox) {}
+    bool IsCoralBox() const { return coralBox; } // 산호 튀김 상자 (아니면 감자튀김 봉투)
 
     bool CanFill() const { return !coral; } // 트레이에 올리지 않아도 담을 수 있다
     void Fill(CoralBatch contents) {
@@ -102,9 +105,11 @@ private:
     }
     TrayPickup* tray = nullptr;
     std::optional<CoralBatch> coral;
+    bool coralBox = false;
 };
 
 class Fryer : public InteractableObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     Fryer(const Collider& bounds, std::unique_ptr<Model> surface, const glm::mat4& wellMatrix, const glm::mat4& basketMatrix)
         : bounds(bounds), surface(std::move(surface)), wellMatrix(wellMatrix), basketMatrix(basketMatrix) {
@@ -147,6 +152,7 @@ private:
 };
 
 class FryerBasket : public PickupObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     FryerBasket(std::unique_ptr<Model> model, Fryer& fryer)
         : PickupObject(std::move(model), fryer.GetBasketMatrix()), home(&fryer) {

@@ -2,6 +2,7 @@
 #include "Scene/EndingScene.h"
 
 #include "Core/InputManager.h"
+#include "Core/SaveManager.h"
 #include "Render/TextTexture.h"
 #include "Scene/PlayScene.h"
 #include "Scene/SceneManager.h"
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -53,6 +55,21 @@ bool EndingScene::CanAdvance() const {
 
 void EndingScene::Enter() {
     ui.Init();
+    // 게임을 깼다: 슬롯을 이 결과(엔딩) 화면으로 저장한다. 타이틀에서 슬롯을 다시 고르면 이 화면이 뜬다
+    if (IsEnding() && saveSlot > 0) {
+        SaveData data;
+        SaveManager::Load(saveSlot, data);
+        data.day = day;
+        data.money = static_cast<int>(std::clamp<std::int64_t>(wallet.GetBalance(), 0, (std::numeric_limits<int>::max)()));
+        data.cleared = true;
+        data.clearSales = sales;
+        data.clearQuota = quota;
+        data.inProgress = false;
+        data.resumeClock.clear();
+        data.resumeMoney = 0;
+        SaveManager::DeleteState(saveSlot);
+        SaveManager::Save(saveSlot, data);
+    }
     InputManager::SetCursorCaptured(false);
     resultButton.SetImage(kButtonPath);
     restartButton.SetImage(kButtonPath);

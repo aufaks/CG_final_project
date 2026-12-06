@@ -11,6 +11,7 @@ public:
 enum class CupAccessory { Lid, Straw };
 
 class CupPickup : public PickupObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     explicit CupPickup(std::unique_ptr<Model> cup) : PickupObject(std::move(cup), glm::mat4(1.0f)) {}
 

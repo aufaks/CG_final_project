@@ -9,6 +9,7 @@
 // SkinnedModel의 애니메이션 클립을 재생한다. 캐릭터 인스턴스마다 하나씩 갖는다.
 // Play로 클립을 바꾸면 fadeSeconds 동안 이전 클립과 섞어서 자세가 튀지 않게 넘어간다.
 class Animator {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     void SetModel(const SkinnedModel* value);
 

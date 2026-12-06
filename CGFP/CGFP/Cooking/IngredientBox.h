@@ -11,6 +11,7 @@
 
 // 꺼낸 재료가 종류를 유지하도록 집기 오브젝트에 저장한다.
 class IngredientPickup : public PickupObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     IngredientPickup(IngredientType type, std::unique_ptr<Model> model,
                      const glm::mat4& matrix = glm::mat4(1.0f), float dropScale = 1.0f)

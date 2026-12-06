@@ -7,6 +7,7 @@
 #include <random>
 
 class PlatePickup : public PickupObject {
+    friend class PlaySnapshot; // 세이브(영업 도중 상태) 저장·복원
 public:
     explicit PlatePickup(std::unique_ptr<Model> model)
         : PickupObject(std::move(model), glm::mat4(1.0f)) {}

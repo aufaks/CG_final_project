@@ -88,6 +88,8 @@ int main() {
             sceneManager.ChangeScene(std::make_unique<EndingScene>(DayManager::kLastDay, 312,
                                                                    DayManager::QuotaForDay(DayManager::kLastDay), Wallet(900)));
         else sceneManager.ChangeScene(std::make_unique<EndingScene>(3, pass ? 285 : 180, 250, Wallet(500)));
+    } else if (GetEnvironmentVariableA("CGFP_SNAPSHOT_TEST", nullptr, 0) > 0) { // 세이브 왕복 시험 (PlayScene::snapshotTestDir)
+        sceneManager.ChangeScene(std::make_unique<PlayScene>());
     } else if (GetEnvironmentVariableA("CGFP_CAPTURE", nullptr, 0) > 0) sceneManager.ChangeScene(std::make_unique<PlayScene>()); // 캡처 모드는 세이브 슬롯 없이 (저장하지 않는다)
     else sceneManager.ChangeScene(std::make_unique<TitleScene>());
 
