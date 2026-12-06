@@ -158,6 +158,7 @@
     <ClCompile Include="Core\SoundManager.cpp" />
     <ClCompile Include="Scene\SceneManager.cpp" />
     <ClCompile Include="Scene\TitleScene.cpp" />
+    <ClCompile Include="Scene\SettingsMenu.cpp" />
     <ClCompile Include="Scene\EndingScene.cpp" />
     <ClCompile Include="Scene\PlayScene.cpp" />
     <ClCompile Include="Render\Mesh.cpp" />
@@ -196,6 +197,7 @@
     <ClInclude Include="Scene\Scene.h" />
     <ClInclude Include="Scene\SceneManager.h" />
     <ClInclude Include="Scene\TitleScene.h" />
+    <ClInclude Include="Scene\SettingsMenu.h" />
     <ClInclude Include="Render\Mesh.h" />
     <ClInclude Include="Render\ResourceManager.h" />
     <ClInclude Include="Render\ShaderManager.h" />

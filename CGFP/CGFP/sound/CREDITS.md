@@ -1,6 +1,8 @@
 # 소리 출처
 
-모두 CC0 또는 퍼블릭 도메인이라 출처 표기 의무는 없지만 정리해 둔다. 파일은 `tools/make_sounds.py`가 만든다.
+효과음은 CC0 또는 퍼블릭 도메인이라 출처 표기 의무는 없지만 정리해 둔다. 효과음 파일은 `tools/make_sounds.py`가 만든다.
+
+- **배경음악** `bgm_title`, `bgm_intro`, `bgm_kitchen`: 프로젝트용으로 작곡하고 `tools/make_bgm.py`에서 직접 합성한 오리지널 곡이다.
 
 - **OpenGameArt.org (CC0)**
   - Bubble Sound Effects → pause_on (bubbles-single2)

@@ -49,7 +49,7 @@ struct FakeSeat {
         ServeTarget::Hooks hooks;
         hooks.waitingOrder = [this]() { return waiting ? recipe : nullptr; };
         hooks.bounds = [] { return Collider(glm::vec3(-0.2f), glm::vec3(0.2f)); };
-        hooks.serve = [this](ServeResult) { ++served; waiting = false; };
+        hooks.serve = [this](ServeResult, TrayPickup&) { ++served; waiting = false; return false; }; // false: 트레이를 테이블에 놓지 않고 없앤다
         hooks.feedback = [this](ServeResult result) { results.push_back(result); };
         return ServeTarget(std::move(hooks));
     }

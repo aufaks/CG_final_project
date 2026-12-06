@@ -20,6 +20,7 @@
 #include "Render/UI.h"
 #include "Scene/Scene.h"
 #include "Scene/PauseMenu.h"
+#include "Scene/SettingsMenu.h"
 #include "Scene/UnlockMenu.h"
 
 #include <array>
@@ -207,6 +208,7 @@ private:
     OrderBurgerView orderBurgerView; // 주문 버거를 재료 모델로 그린다 (주문표·손님 머리 위)
     MenuIconView menuIcons;          // 콜라·튀김·이쁜이 기계를 모델로 그린 아이콘 (주문표·해금 창)
     PauseMenu pauseMenu;
+    SettingsMenu settingsMenu;
     UnlockMenu unlockMenu;
     bool unlockOpen = false;
     bool cursorCapturedBeforeUnlock = true;
@@ -229,5 +231,6 @@ private:
     bool loadRequested = false; // 첫 프레임은 화면을 먼저 그리고, 다음 Update에서 맵을 읽는다
     bool loadAttempted = false;
     bool paused = false;
+    bool pauseSettingsOpen = false;
     bool cursorCapturedBeforePause = true;
 };

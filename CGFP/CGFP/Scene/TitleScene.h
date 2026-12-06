@@ -4,6 +4,7 @@
 #include "Render/Texture.h"
 #include "Render/UI.h"
 #include "Scene/Scene.h"
+#include "Scene/SettingsMenu.h"
 
 #include <string>
 
@@ -32,17 +33,7 @@ private:
 
     // 설정 창 (슬롯 화면과 같은 판): 배경음악·효과음 음량 막대와 마우스 감도 막대. 열려 있으면 뒤 버튼은 안 눌린다
     bool settingsOpen = false;
-    void UpdateSettings();
-    void DrawSettings(int width, int height);
-    struct VolumeSlider {
-        glm::vec4 groove{ 0.0f }; // 막대 홈 (화면 픽셀)
-        bool dragging = false;
-        int shownPercent = -1;    // percentText가 지금 보여 주는 값
-        Texture percentText;
-    };
-    VolumeSlider musicSlider, soundSlider;
-    VolumeSlider sensitivitySlider; // 마우스 감도. shownPercent에는 배율×10을 넣는다
-    Button popupClose;
+    SettingsMenu settingsMenu;
 
     bool choosingSlot = false;
     struct Slot {

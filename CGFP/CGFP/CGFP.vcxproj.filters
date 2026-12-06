@@ -54,6 +54,9 @@
     <ClCompile Include="Scene\TitleScene.cpp">
       <Filter>씬</Filter>
     </ClCompile>
+    <ClCompile Include="Scene\SettingsMenu.cpp">
+      <Filter>씬</Filter>
+    </ClCompile>
     <ClCompile Include="Scene\EndingScene.cpp">
       <Filter>씬</Filter>
     </ClCompile>
@@ -162,6 +165,9 @@
       <Filter>씬</Filter>
     </ClInclude>
     <ClInclude Include="Scene\TitleScene.h">
+      <Filter>씬</Filter>
+    </ClInclude>
+    <ClInclude Include="Scene\SettingsMenu.h">
       <Filter>씬</Filter>
     </ClInclude>
     <ClInclude Include="Render\Mesh.h">

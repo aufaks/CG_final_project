@@ -103,6 +103,13 @@ public:
         }
     }
     const IngredientPickup* GetPatty() const { return patty; } // 실린 재료 (패티가 아닐 수도 있다)
+    // 묶음에서 생패티를 꺼낼 때는 패티가 아직 없으므로 뒤집개 행렬을 초기 위치로 쓴다.
+    std::unique_ptr<IngredientPickup> CreateRawPatty(std::unique_ptr<Model> model) {
+        if (patty || !model) return nullptr;
+        auto ingredient = std::make_unique<IngredientPickup>(IngredientType::Patty, std::move(model), GetMatrix());
+        Load(*ingredient);
+        return ingredient;
+    }
     void Load(IngredientPickup& ingredient) {
         patty = &ingredient;
         patty->LoadOnSpatula();
