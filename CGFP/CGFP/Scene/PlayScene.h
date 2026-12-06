@@ -143,8 +143,6 @@ private:
     bool paydayCoinsPlayed = false, paydayVerdictPlayed = false;
     glm::vec3 paydaySpongeFeet{ 0.0f };
     Texture paydayHintText;
-    Texture debugBadgeText; // 디버그 모드 표시 (DrawDebugBadge가 처음 그릴 때 만든다)
-    void DrawDebugBadge(int width, int height);
     // 정산 점검용 캡처: CGFP_CAPTURE=<폴더>와 CGFP_CAPTURE_PAYDAY=pass|fail을 주면 사장실의 집게사장 →
     // 영업 끝 안내 → 정산 컷신을 찍고 종료한다
     bool paydayCapture = false;

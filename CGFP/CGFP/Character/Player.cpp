@@ -287,11 +287,6 @@ void Player::Teleport(const glm::vec3& feetPosition) {
 }
 
 void Player::Update(float deltaTime) {
-    if (InputManager::GetKeyDown(GLFW_KEY_V)) { // 1인칭 → 후방 → 전방 → 1인칭
-        view = view == View::FirstPerson ? View::ThirdBack
-             : view == View::ThirdBack   ? View::ThirdFront
-                                         : View::FirstPerson;
-    }
     UpdateLook();
     const glm::vec3 before = transform.position;
     UpdateMovement(deltaTime);

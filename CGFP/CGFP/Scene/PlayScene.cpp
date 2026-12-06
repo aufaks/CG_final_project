@@ -174,9 +174,6 @@ constexpr float kTicketHighlightRim = 5.0f;   // 주문표 바깥으로 두르�
 constexpr float kTicketHighlightDrop = 10.0f; // 강조한 주문표를 아래로 내리는 정도 (기준 해상도 픽셀)
 constexpr float kServeHighlightSpeed = 2.6f; // 약 2.4초에 한 번 천천히 반짝인다
 constexpr double kMoneyPopupSeconds = 1.6; // 번 돈 "+$금액"이 떠 있는 시간
-// 디버그 모드: Ctrl + ` 로 켜고 끈다. 켜져 있을 때만 테스트용 키(], ←/→, F, 0)가 듣는다.
-// 날짜를 넘겨 PlayScene을 새로 만들어도 유지되게 씬 밖에 둔다
-bool gDebugMode = false;
 constexpr std::int64_t kMissedCustomerFine = 3; // 손님을 놓쳤을 때 떼는 벌금(달러). 평균 주문값($9~20)의 2~3할
 
 // 트레이 위 이쁜이 색·콜라·튀김 (서빙 판정과 받을 손님 찾기에 쓴다)
@@ -763,21 +760,6 @@ void PlayScene::Update(float deltaTime) {
         return;
     }
 
-    // 디버그 모드 켜기·끄기: Ctrl + `
-    const bool ctrlDown = InputManager::GetKey(GLFW_KEY_LEFT_CONTROL) || InputManager::GetKey(GLFW_KEY_RIGHT_CONTROL);
-    if (map && ctrlDown && InputManager::GetKeyDown(GLFW_KEY_GRAVE_ACCENT)) {
-        gDebugMode = !gDebugMode;
-        SoundManager::PlaySFX(gDebugMode ? "pause_on" : "pause_off");
-        std::cout << "[PlayScene] 디버그 모드 " << (gDebugMode ? "켬" : "끔") << std::endl;
-    }
-    // 디버그: ] 키를 누르면 $100을 받는다 (오늘 매출로도 쳐서 할당량 진행이 오른다). 해금 창이 떠 있어도 된다
-    if (gDebugMode && map && !paused && InputManager::GetKeyDown(GLFW_KEY_RIGHT_BRACKET) && wallet.Add(100)) {
-        bonusToday += 100;
-        SoundManager::PlaySFX("coins", 0.8f, 0.05f);
-    }
-    // 디버그: 0 키를 누르면 시계가 자정(AM 12:00)으로 가서 정산 컷신이 강제로 시작된다
-    if (gDebugMode && map && !paused && !unlockOpen && (InputManager::GetKeyDown(GLFW_KEY_0) || InputManager::GetKeyDown(GLFW_KEY_KP_0)))
-        dayManager.SkipToMidnight();
     if (unlockOpen && unlockCapture && map) UpdateCapture(deltaTime); // 캡처 중엔 창을 띄운 채로 찍는다
     if (unlockOpen) { // 해금 창이 떠 있는 동안엔 영업 시간도 멈춘다
         if (InputManager::GetKeyDown(GLFW_KEY_P) || InputManager::GetKeyDown(GLFW_KEY_ESCAPE)) {
@@ -840,15 +822,6 @@ void PlayScene::Update(float deltaTime) {
         }
         return;
     }
-    // 디버그: ← / → 로 전날·다음 날로 넘어간다
-    const int dayOffset = !gDebugMode ? 0 : static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_RIGHT)) -
-        static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_LEFT));
-    const int requestedDay = dayManager.day + dayOffset;
-    if (sceneManager && dayOffset != 0 && requestedDay >= DayManager::kFirstDay && requestedDay <= DayManager::kLastDay) {
-        dayEnded = true;
-        sceneManager->ChangeScene(std::make_unique<PlayScene>(saveSlot, requestedDay, wallet));
-        return;
-    }
     if (!loadRequested) {
         loadRequested = true;
         return;
@@ -903,8 +876,6 @@ void PlayScene::Update(float deltaTime) {
         OpenUnlockMenu();
         return;
     }
-    // 디버그: F 키로 앉아 있는 손님 모두에게 밥을 준다 (정식 서빙은 트레이를 들고 손님을 좌클릭)
-    if (gDebugMode && InputManager::GetKeyDown(GLFW_KEY_F)) customerManager.StartEatingAll();
     player.Update(deltaTime);
     if (krabsLoaded) krabs.Update(deltaTime);
     interactions.Update(player, map && (InputManager::IsCursorCaptured() || captureInteract),
@@ -1630,7 +1601,6 @@ void PlayScene::Render() {
         if (player.IsFirstPerson()) DrawCrosshair(width, height);
         DrawStartBanner(width, height);
         DrawPaydayHint(width, height);
-        DrawDebugBadge(width, height);
     }
     if (unlockOpen) unlockMenu.Draw(ui, width, height, wallet.GetBalance(), unlocks);
     if (paused) pauseMenu.Draw(ui, width, height);
@@ -2133,22 +2103,6 @@ void PlayScene::DrawCrosshair(int width, int height) {
             if (bundle) drawCount(1); // 우클릭은 하나씩 꺼낸다
         }
     }
-    ui.End();
-}
-
-// 디버그 모드가 켜져 있으면 왼쪽 위에 빨간 "디버그 모드" 표시와 키 안내를 띄운다
-void PlayScene::DrawDebugBadge(int width, int height) {
-    if (!gDebugMode) return;
-    if (!debugBadgeText.IsLoaded())
-        TextTexture::Create(debugBadgeText, "디버그 모드     ] 돈 +100     방향키 좌우 날짜     F 밥 주기     0 자정", 28, true);
-    if (!debugBadgeText.IsLoaded()) return;
-    const float scale = std::min(width / 1280.0f, height / kUIReferenceHeight);
-    const float textScale = 0.5f * scale;
-    const glm::vec2 size(debugBadgeText.GetWidth() * textScale, debugBadgeText.GetHeight() * textScale);
-    const glm::vec4 card(16.0f * scale, 16.0f * scale, size.x + 24.0f * scale, size.y + 12.0f * scale);
-    ui.Begin(width, height);
-    ui.DrawRect(card, glm::vec4(0.55f, 0.05f, 0.05f, 0.8f));
-    ui.DrawTexture(debugBadgeText, glm::vec4(card.x + 12.0f * scale, card.y + 6.0f * scale, size), glm::vec4(1.0f));
     ui.End();
 }
 
