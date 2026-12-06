@@ -217,11 +217,13 @@ void PlayScene::Enter() {
     customersLoaded = customerManager.LoadModels();
     if (!customersLoaded) std::cerr << "[PlayScene] 손님 모델을 하나도 불러오지 못했습니다.\n";
     ui.Init();
-    SoundManager::PlayBGM("bgm_kitchen", 0.4f);
     SoundManager::SetBGMDucked(false);
     char dir[512] = {};
     if (GetEnvironmentVariableA("CGFP_CAPTURE", dir, sizeof(dir)) > 0) captureDir = dir;
     cutsceneCapture = !captureDir.empty() && GetEnvironmentVariableA("CGFP_CAPTURE_CUTSCENE", nullptr, 0) > 0;
+    // 새 게임과 오프닝 점검에서는 컷신 곡부터 재생하고 이어 하기에서는 주방 곡을 쓴다.
+    SoundManager::PlayBGM(((captureDir.empty() && !saveData.introSeen) || cutsceneCapture)
+                              ? "bgm_intro" : "bgm_kitchen", 0.4f);
     kitchenCapture = !captureDir.empty() && !cutsceneCapture && GetEnvironmentVariableA("CGFP_CAPTURE_KITCHEN", nullptr, 0) > 0;
     ordersCapture = !captureDir.empty() && !cutsceneCapture && !kitchenCapture &&
                     GetEnvironmentVariableA("CGFP_CAPTURE_ORDERS", nullptr, 0) > 0;
@@ -714,11 +716,13 @@ void PlayScene::Update(float deltaTime) {
         return;
     }
 
-    const int dayOffset = static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_RIGHT)) -
-        static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_LEFT));
-    const int requestedDay = dayManager.day + dayOffset;
-    if (sceneManager && dayOffset != 0 && requestedDay >= DayManager::kFirstDay && requestedDay <= DayManager::kLastDay) {
-        sceneManager->ChangeScene(std::make_unique<PlayScene>(saveSlot, requestedDay, wallet));
+    if (paused && pauseSettingsOpen) {
+        int width = 0, height = 0;
+        if (InputManager::GetWindow()) glfwGetFramebufferSize(InputManager::GetWindow(), &width, &height);
+        if (settingsMenu.Update(width, height)) {
+            pauseSettingsOpen = false;
+            pauseMenu.Reset();
+        }
         return;
     }
     if (InputManager::GetKeyDown(GLFW_KEY_ESCAPE)) {
@@ -747,11 +751,21 @@ void PlayScene::Update(float deltaTime) {
             paused = false;
             InputManager::SetCursorCaptured(cursorCapturedBeforePause);
             SoundManager::SetBGMDucked(false);
+        } else if (action == PauseMenu::Action::Settings) {
+            pauseSettingsOpen = true;
+            settingsMenu.Open();
         } else if (action == PauseMenu::Action::Title && sceneManager) {
             sceneManager->ChangeScene(std::make_unique<TitleScene>());
         } else if (action == PauseMenu::Action::Quit && sceneManager) {
             sceneManager->RequestQuit();
         }
+        return;
+    }
+    const int dayOffset = static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_RIGHT)) -
+        static_cast<int>(InputManager::GetKeyDown(GLFW_KEY_LEFT));
+    const int requestedDay = dayManager.day + dayOffset;
+    if (sceneManager && dayOffset != 0 && requestedDay >= DayManager::kFirstDay && requestedDay <= DayManager::kLastDay) {
+        sceneManager->ChangeScene(std::make_unique<PlayScene>(saveSlot, requestedDay, wallet));
         return;
     }
     if (!loadRequested) {
@@ -1200,6 +1214,7 @@ void PlayScene::Render() {
             int width = 0, height = 0;
             glfwGetFramebufferSize(InputManager::GetWindow(), &width, &height);
             pauseMenu.Draw(ui, width, height);
+            if (pauseSettingsOpen) settingsMenu.Draw(ui, width, height);
         }
         return;
     }
@@ -1438,6 +1453,7 @@ void PlayScene::Render() {
     }
     if (unlockOpen) unlockMenu.Draw(ui, width, height, wallet.GetBalance(), unlocks);
     if (paused) pauseMenu.Draw(ui, width, height);
+    if (paused && pauseSettingsOpen) settingsMenu.Draw(ui, width, height);
     if (captureSaveThisFrame) SaveCapture(width, height);
 }
 
@@ -2114,6 +2130,7 @@ float TurnToward(float current, float target, float rate) {
 } // namespace
 
 void PlayScene::SetupIntro() {
+    SoundManager::PlayBGM("bgm_intro", 0.4f);
     intro.Clear();
     introSpawn = MapToWorld(kSpawnFeetInObj);
     const auto obj = [this](float x, float y, float z) { return MapToWorld(glm::vec3(x, y, z)); };
@@ -2345,6 +2362,7 @@ void PlayScene::FrameIntroActors() {
 
 void PlayScene::EndIntro() {
     introActive = false;
+    SoundManager::PlayBGM("bgm_kitchen", 0.4f);
     for (Door* door : swingDoors) // 컷신을 건너뛰어도 문은 닫힌 채로 시작한다
         if (door) door->SetOpen(false);
     player.idleClipOverride.clear();

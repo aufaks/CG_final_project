@@ -22,12 +22,13 @@ int main() {
         down = pressed = false;
         return menu.Update(1280, 720);
     };
-    assert(click(640, 310) == PauseMenu::Action::Resume);
-    assert(click(640, 390) == PauseMenu::Action::Title);
-    assert(click(640, 460) == PauseMenu::Action::Quit);
+    assert(click(640, 275) == PauseMenu::Action::Resume);
+    assert(click(640, 345) == PauseMenu::Action::Settings);
+    assert(click(640, 415) == PauseMenu::Action::Title);
+    assert(click(640, 480) == PauseMenu::Action::Quit);
     assert(click(20, 20) == PauseMenu::Action::None);
     // 버튼을 누른 채 메뉴를 닫았다 다시 열어도 이전 클릭이 실행되지 않는다.
-    mouse = glm::vec2(640, 310);
+    mouse = glm::vec2(640, 275);
     down = pressed = true;
     menu.Update(1280, 720);
     menu.Reset();
