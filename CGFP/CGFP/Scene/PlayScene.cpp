@@ -1190,9 +1190,8 @@ void PlayScene::DispenseIngredient(IngredientType type) {
             std::cerr << "[PlayScene] 재료 모델을 불러오지 못했습니다.\n";
             return;
         }
-        auto patty = std::make_unique<IngredientPickup>(type, std::move(model), spatula->PattyMatrix());
-        spatula->Load(*patty);
-        interactions.Add(std::move(patty));
+        auto patty = spatula->CreateRawPatty(std::move(model));
+        if (patty) interactions.Add(std::move(patty));
         return;
     }
     if (player.heldObject) return;
