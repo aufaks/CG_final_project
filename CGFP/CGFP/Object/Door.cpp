@@ -72,7 +72,8 @@ float Door::GetAngle() const {
 glm::mat4 Door::GetMatrix() const { return MatrixAt(GetAngle()); }
 
 glm::mat4 Door::MatrixAt(float degrees) const {
-    return swing.base * glm::translate(glm::mat4(1.0f), swing.hinge) *
+    const glm::vec3 hinge = swing.hasBackHinge && degrees * swing.openDegrees < 0.0f ? swing.backHinge : swing.hinge;
+    return swing.base * glm::translate(glm::mat4(1.0f), hinge) *
            glm::rotate(glm::mat4(1.0f), glm::radians(degrees), glm::vec3(0.0f, 1.0f, 0.0f)) *
-           glm::translate(glm::mat4(1.0f), -swing.hinge);
+           glm::translate(glm::mat4(1.0f), -hinge);
 }

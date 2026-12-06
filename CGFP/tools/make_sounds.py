@@ -18,6 +18,8 @@ import wave
 
 import numpy as np
 
+import make_grab_sounds
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'CGFP', 'sound')
 
@@ -27,8 +29,6 @@ PICKS = {
     'pause_on': ('bubbles-single2', None, 0.7),  # 보글 올라오는 물방울
     'pause_off': ('bubble_02', None, 0.6),
     'bell': ('bell_01', None, 0.6),            # 손님 입장 딸랑
-    'pickup': ('plup', None, 0.7),
-    'drop': ('blung_0', None, 0.7),
     'thud': ('bung_01', None, 0.7),            # 바닥에 떨어지면 뿡
     'tray': ('dishes_01', None, 0.55),
     'cup': ('plop_01', None, 0.6),
@@ -36,7 +36,6 @@ PICKS = {
     'squirt': ('slime_07', None, 0.6),         # 소스 찍
     'flip': ('bing_01_0', None, 0.7),          # 뒤집개 뾰잉
     'cooked': ('bell_02', None, 0.6),          # 다 익음 띵!
-    'burnt': ('booleh', None, 0.8),            # 우울한 뿌웅
     'ticket': ('paper_01', None, 0.7),
     'wrong': ('blah', None, 0.75),
     'angry': ('uah', None, 0.8),
@@ -107,6 +106,8 @@ def main():
 
     reg, rate = read(os.path.join(recorded, 'Cash_register.wav'))
     write('register', to_peak(cut(reg, rate, 0.0, 1.9, 0.002, 0.3), 0.75), rate)
+
+    make_grab_sounds.main()  # pickup·drop은 녹음 대신 합성한다
 
 
 if __name__ == '__main__':

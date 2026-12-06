@@ -1,5 +1,6 @@
 #pragma once
 #include "Cooking/IngredientBox.h"
+#include "Cooking/IngredientBundle.h"
 #include <algorithm>
 #include <vector>
 
@@ -27,6 +28,7 @@ public:
             if (patties[i] && patties[i]->IsOnGrill()) continue;
             patties[i] = &patty;
             patty.PlaceOnGrill(positions[i]);
+            SoundManager::PlaySFX("patty_place", 0.6f, 0.08f); // 닿는 퍽 + 지글
             SoundManager::PlaySFX("sizzle", 0.8f, 0.08f);
             return true;
         }
@@ -54,6 +56,9 @@ public:
         : PickupObject(std::move(model), matrix) {}
     bool CanUseOn(const Player&, const InteractableObject& target) const override {
         if (!patty) {
+            // 생패티 묶음에서는 맨 위 한 장을 떠낸다
+            if (const auto* bundle = dynamic_cast<const IngredientBundle*>(&target))
+                return bundle->GetType() == IngredientType::Patty && bundle->GetCount() > 0;
             const auto* selected = dynamic_cast<const IngredientPickup*>(&target);
             return selected && selected->CanLoadOnSpatula();
         }
@@ -65,9 +70,9 @@ public:
     void UseOn(Player& player, InteractableObject* target) override {
         if (!target || !CanUseOn(player, *target)) return;
         if (!patty) {
-            patty = static_cast<IngredientPickup*>(target);
-            patty->LoadOnSpatula();
-            SoundManager::PlaySFX("flip", 0.8f, 0.08f);
+            // 묶음에서 꺼낸 패티는 다음 프레임에 씬이 만들어 Load로 얹는다
+            if (auto* bundle = dynamic_cast<IngredientBundle*>(target)) { bundle->TakeOne(); return; }
+            Load(*static_cast<IngredientPickup*>(target));
         } else if (auto* grill = dynamic_cast<Grill*>(target)) {
             if (grill->PlacePatty(*patty)) patty = nullptr;
         } else if (auto* plate = dynamic_cast<PlatePickup*>(target)) {
@@ -98,6 +103,11 @@ public:
         }
     }
     const IngredientPickup* GetPatty() const { return patty; } // 실린 재료 (패티가 아닐 수도 있다)
+    void Load(IngredientPickup& ingredient) {
+        patty = &ingredient;
+        patty->LoadOnSpatula();
+        SoundManager::PlaySFX("spatula_lift", 0.8f, 0.06f);
+    }
     void OnObjectRemoving(const InteractableObject* object) override {
         if (patty == object) patty = nullptr;
     }

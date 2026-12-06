@@ -12,6 +12,7 @@ public:
     }
     bool CanReceiveItem(const PickupObject&) const override { return true; }
     bool ReceiveItem(Player& player, PickupObject& item) override {
+        SoundManager::PlaySFX("trash", 0.75f, 0.08f); // 비닐봉지에 떨어지는 바스락
         if (item.DiscardContents()) return true; // 실린 것만 버리고 도구는 계속 든다
         item.Discard();
         player.heldObject = nullptr;

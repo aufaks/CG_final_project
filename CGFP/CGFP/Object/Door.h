@@ -11,6 +11,9 @@ struct DoorSwing {
     glm::mat4 base{ 1.0f };   // 문 모델을 그리는 행렬 (맵에서 떼어 낸 문이면 맵 행렬)
     glm::vec3 hinge{ 0.0f };  // 경첩 위치
     float openDegrees = 90.0f; // 다 열렸을 때 각도 (부호로 여는 방향을 정한다)
+    // 반대쪽(-openDegrees)으로 열 때의 경첩. 문틀이 두꺼우면 여는 쪽 면 모서리를 축으로 돌아야 문짝이 틀을 뚫지 않는다
+    bool hasBackHinge = false;
+    glm::vec3 backHinge{ 0.0f };
 };
 
 // 맵에 고정된 출입문. E로 상호작용하면 열리고 다시 누르면 닫힌다.

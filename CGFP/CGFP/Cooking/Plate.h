@@ -132,7 +132,8 @@ public:
     // source가 사라지기 전까지 우클릭으로 다시 꺼낼 수 있게 takeBack을 함께 보관한다.
     void AddIngredient(std::shared_ptr<const Model> model, const Ingredient& ingredient,
                        const InteractableObject* source = nullptr, std::function<void(Player&)> takeBack = {}) {
-        SoundManager::PlaySFX("plop", 0.8f, 0.1f);
+        if (ingredient.GetType() == IngredientType::Patty) SoundManager::PlaySFX("patty_place", 0.8f, 0.08f);
+        else SoundManager::PlaySFX("plop", 0.8f, 0.1f);
         AddLayer(std::move(model), ingredient);
         layers.back().source = source;
         layers.back().takeBack = std::move(takeBack);

@@ -30,11 +30,8 @@ public:
         SetWorldMatrix(glm::translate(glm::mat4(1.0f), position - glm::vec3(0, GetModel().GetBoundsMin().y, 0)));
     }
     bool IsSauce() const { return GetType() == IngredientType::Ketchup || GetType() == IngredientType::Mustard; }
-    // 뒤집개로는 소스통과 안 익은 패티를 뺀 재료를 어디서든 뜰 수 있다.
-    bool CanLoadOnSpatula() const {
-        return !attached && !onSpatula && !IsSauce() &&
-               ingredient.GetCookState().value_or(CookState::Cooked) != CookState::Raw;
-    }
+    // 뒤집개로는 소스통을 뺀 재료(안 익은 패티 포함)를 어디서든 뜰 수 있다.
+    bool CanLoadOnSpatula() const { return !attached && !onSpatula && !IsSauce(); }
     void LoadOnSpatula() {
         onGrill = false;
         onSpatula = true;
