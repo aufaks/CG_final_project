@@ -158,7 +158,6 @@
     <ClCompile Include="Core\SoundManager.cpp" />
     <ClCompile Include="Scene\SceneManager.cpp" />
     <ClCompile Include="Scene\TitleScene.cpp" />
-    <ClCompile Include="Scene\CutsceneScene.cpp" />
     <ClCompile Include="Scene\EndingScene.cpp" />
     <ClCompile Include="Scene\PlayScene.cpp" />
     <ClCompile Include="Render\Mesh.cpp" />
@@ -189,7 +188,6 @@
     <ClInclude Include="Core\InputManager.h" />
     <ClInclude Include="Core\Wallet.h" />
     <ClInclude Include="Core\SoundManager.h" />
-    <ClInclude Include="Scene\CutsceneScene.h" />
     <ClInclude Include="Scene\EndingScene.h" />
     <ClInclude Include="Scene\PlayScene.h" />
     <ClInclude Include="Scene\PauseMenu.h" />
@@ -249,7 +247,6 @@
     <ClInclude Include="Order\OrderManager.h" />
     <ClInclude Include="Order\Recipe.h" />
     <ClInclude Include="Event\Cutscene.h" />
-    <ClInclude Include="Event\SpecialEvent.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="fragment.glsl" />

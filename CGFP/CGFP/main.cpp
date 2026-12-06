@@ -7,6 +7,7 @@
 #include "Core/SoundManager.h"
 #include "Render/ResourceManager.h"
 #include "Scene/SceneManager.h"
+#include "Scene/EndingScene.h"
 #include "Scene/PlayScene.h"
 #include "Scene/TitleScene.h"
 
@@ -79,7 +80,15 @@ int main() {
 
     SceneManager sceneManager;
     // 점검용 캡처 모드(CGFP_CAPTURE)는 타이틀 없이 바로 플레이 화면으로 들어간다 (PlayScene::UpdateCapture)
-    if (GetEnvironmentVariableA("CGFP_CAPTURE", nullptr, 0) > 0) sceneManager.ChangeScene(std::make_unique<PlayScene>()); // 캡처 모드는 세이브 슬롯 없이 (저장하지 않는다)
+    // 점검용: CGFP_CAPTURE_ENDING=<ppm 경로>면 정산 화면(기본은 게임오버, CGFP_CAPTURE_ENDING_PASS면 달성,
+    // CGFP_CAPTURE_ENDING_FINAL이면 마지막 날 통과 엔딩)을 찍고 끝낸다
+    if (GetEnvironmentVariableA("CGFP_CAPTURE_ENDING", nullptr, 0) > 0) {
+        const bool pass = GetEnvironmentVariableA("CGFP_CAPTURE_ENDING_PASS", nullptr, 0) > 0;
+        if (GetEnvironmentVariableA("CGFP_CAPTURE_ENDING_FINAL", nullptr, 0) > 0)
+            sceneManager.ChangeScene(std::make_unique<EndingScene>(DayManager::kLastDay, 312,
+                                                                   DayManager::QuotaForDay(DayManager::kLastDay), Wallet(900)));
+        else sceneManager.ChangeScene(std::make_unique<EndingScene>(3, pass ? 285 : 180, 250, Wallet(500)));
+    } else if (GetEnvironmentVariableA("CGFP_CAPTURE", nullptr, 0) > 0) sceneManager.ChangeScene(std::make_unique<PlayScene>()); // 캡처 모드는 세이브 슬롯 없이 (저장하지 않는다)
     else sceneManager.ChangeScene(std::make_unique<TitleScene>());
 
     double lastTime = glfwGetTime();

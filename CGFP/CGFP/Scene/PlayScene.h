@@ -31,6 +31,7 @@
 class Ray;
 class PickupObject;
 class Door;
+class TrayPickup;
 enum class CupAccessory;
 
 class PlayScene : public Scene {
@@ -72,6 +73,10 @@ private:
     void SetupCollisions();
     void LoadMapDoors(); // SetupCollisions 뒤에 부른다 (막는 문의 충돌을 더한다)
     void DispenseTray();
+    // 손님에게 건넨 트레이를 그 자리 앞 테이블에 내려놓는다 (손님이 나갈 때 치운다)
+    void PutTrayOnTable(int seatIndex, TrayPickup& tray);
+    void ClearLeftTrays(); // 손님이 일어났거나 떠난 자리의 트레이를 치운다
+    std::vector<TrayPickup*> servedTrays; // 자리마다 테이블에 놓인 트레이 (상호작용 배열이 소유한다)
     void DispenseCup();
     void DispenseCupAccessory(CupAccessory type);
     void DispenseFryBag(const char* path);
@@ -80,6 +85,9 @@ private:
     void DispenseBundle(IngredientType type); // 창고 상자에서 재료 10개 묶음을 꺼내 손에 든다
     glm::vec3 MapToWorld(const glm::vec3& objPosition) const; // 맵 OBJ 좌표 → 월드 좌표
     void DrawOrderTickets(int width, int height);
+    // 들고 있는 트레이를 그대로 건네면 받을 손님의 주문 (여럿이면 남은 시간이 가장 적은 손님). 없으면 nullptr
+    const Order* ServeHighlightOrder() const;
+    static float ServeHighlightPulse(); // 0~1로 깜빡이는 값 (머리 위 표시·주문표 강조가 함께 쓴다)
     // 불판 위에서 구워지는 패티마다 머리 위에 굽기 타이머 바를 띄운다 ("map" 셰이더가 Use된 상태에서 부른다)
     void DrawGrillTimers(ShaderManager& shaders, const glm::mat4& view);
     void DrawShiftHud(int width, int height);
@@ -113,6 +121,9 @@ private:
     CutsceneKind cutsceneKind = CutsceneKind::Opening; // intro(Cutscene)·대사 상자를 두 컷신이 같이 쓴다
     bool shiftOver = false;         // 영업 시간이 끝났다 (집게사장에게 돈을 낼 때까지 정산 화면으로 안 넘어간다)
     std::int64_t paydaySales = 0;   // 정산 컷신을 시작할 때 센 오늘 매출
+    // 손님이 음식을 받을 때 돈 칸 아래에 잠깐 떠오르는 "+$금액" (번 돈, 뜬 시각 glfwGetTime)
+    struct MoneyPopup { std::int64_t amount; double start; };
+    std::vector<MoneyPopup> moneyPopups;
     bool paydayPassed = false;      // 할당량을 채웠다
     bool paydayCoinsPlayed = false, paydayVerdictPlayed = false;
     glm::vec3 paydaySpongeFeet{ 0.0f };
@@ -147,6 +158,12 @@ private:
     bool captureInteract = false; // 캡처 중에도 조준·외곽선을 켠다 (orders_serve 장면)
     bool unlockCapture = false;  // CGFP_CAPTURE_UNLOCK: 잠긴 주방 → 해금 창 → 산 뒤 주방을 찍는다
     bool ordersCapture = false;  // CGFP_CAPTURE_ORDERS: 손님 주문이 쌓일 때까지 기다리며 홀을 몇 장 찍는다
+    // CGFP_CAPTURE_EATING: 앉은 손님에게 주문대로 만든 트레이를 건네고, 테이블 위 음식과 먹는 모습 → 떠난 뒤 빈 테이블을 찍는다
+    bool eatingCapture = false;
+    int eatingCaptureSeat = -1;      // 음식을 건넨 자리
+    float eatingCaptureServedAt = -1.0f;
+    float eatingCaptureLeftAt = -1.0f;
+    void UpdateEatingCapture(float deltaTime);
     size_t cutsceneCaptureIndex = 0;
     float cutsceneCaptureClock = 0.0f;
     float cutsceneHoldClock = 0.0f; // 대사 끝에서 기다린 시간 (캡처 모드에서 자동으로 넘길 때)

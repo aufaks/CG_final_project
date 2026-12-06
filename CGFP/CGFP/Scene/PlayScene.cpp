@@ -181,6 +181,29 @@ SaveData LoadSlotOrDefault(int slot) {
     if (slot > 0 && !SaveManager::Load(slot, data)) data = SaveData{};
     return data;
 }
+
+// 들고 있는 트레이를 받을 손님 강조: 노란 테두리 색과 깜빡이는 빠르기(초당 라디안)
+const glm::vec4 kTicketHighlightColor(1.0f, 0.82f, 0.15f, 1.0f);
+constexpr float kTicketHighlightRim = 5.0f;   // 주문표 바깥으로 두르는 테두리 두께 (기준 해상도 픽셀)
+constexpr float kTicketHighlightDrop = 10.0f; // 강조한 주문표를 아래로 내리는 정도 (기준 해상도 픽셀)
+constexpr float kServeHighlightSpeed = 2.6f; // 약 2.4초에 한 번 천천히 반짝인다
+constexpr double kMoneyPopupSeconds = 1.6; // 번 돈 "+$금액"이 떠 있는 시간
+constexpr std::int64_t kMissedCustomerFine = 3; // 손님을 놓쳤을 때 떼는 벌금(달러). 평균 주문값($9~20)의 2~3할
+
+// 트레이 위 이쁜이 색·콜라·튀김 (서빙 판정과 받을 손님 찾기에 쓴다)
+TrayExtras TrayExtrasOf(const TrayPickup& tray) {
+    TrayExtras extras;
+    if (const auto* plate = dynamic_cast<const PlatePickup*>(tray.GetPlate()))
+        extras.pretty = plate->GetPrettyColor().has_value();
+    if (const auto* cup = dynamic_cast<const CupPickup*>(tray.GetCup()))
+        extras.cola = cup->IsDrinkComplete();
+    if (const auto* bag = dynamic_cast<const FryBag*>(tray.GetFryBag())) {
+        if (const auto type = bag->GetFryType())
+            extras.side = *type == IngredientType::Coral ? SideOrder::CoralFries : SideOrder::Fries;
+        extras.sideCooked = bag->GetFryState() == CookState::Cooked;
+    }
+    return extras;
+}
 } // namespace
 
 PlayScene::PlayScene(int slot) : PlayScene(slot, LoadSlotOrDefault(slot)) {}
@@ -190,6 +213,7 @@ PlayScene::PlayScene(int slot, const SaveData& saved) : PlayScene(slot, saved.da
 PlayScene::PlayScene(int slot, int day, Wallet carriedWallet)
     : saveSlot(slot), wallet(carriedWallet), openingBalance(wallet.GetBalance()) {
     dayManager.day = std::clamp(day, DayManager::kFirstDay, DayManager::kLastDay);
+    dayManager.quota = DayManager::QuotaForDay(dayManager.day);
     orderManager.day = dayManager.day;
 }
 
@@ -205,6 +229,13 @@ void PlayScene::Enter() {
     if (!squidwardLoaded) std::cerr << "[PlayScene] 징징이 모델을 불러오지 못했습니다.\n";
     // 징징이가 영수증을 주방 창구에 넣으면 주문표가 화면에 뜬다
     squidward.onReceiptSubmitted = [this](Order& order) { orderManager.Submit(order); };
+    // 손님을 놓치면(제한 시간 안에 못 줘서 화나서 나가면) 벌금을 조금 뗀다. 매출(TodaySales)에서도 그만큼 빠진다.
+    // 지갑에 돈이 모자라면 있는 만큼만 뗀다 (잔액은 0 아래로 내려가지 않는다)
+    customerManager.onCustomerMissed = [this]() {
+        const std::int64_t fine = std::min<std::int64_t>(kMissedCustomerFine, wallet.GetBalance());
+        if (fine <= 0 || !wallet.Spend(fine)) return;
+        moneyPopups.push_back({ -fine, glfwGetTime() }); // 돈 칸 아래에 빨간 "-$금액"이 떠오른다
+    };
     krabsLoaded = krabs.LoadModel(kKrabsGltfPath, kKrabsHeight);
     if (!krabsLoaded) std::cerr << "[PlayScene] 집게사장 모델(" << kKrabsGltfPath << ")이 없어 컷신에서 빠집니다.\n";
     krabs.visible = false; // 컷신에서만 나온다
@@ -225,10 +256,17 @@ void PlayScene::Enter() {
     kitchenCapture = !captureDir.empty() && !cutsceneCapture && GetEnvironmentVariableA("CGFP_CAPTURE_KITCHEN", nullptr, 0) > 0;
     ordersCapture = !captureDir.empty() && !cutsceneCapture && !kitchenCapture &&
                     GetEnvironmentVariableA("CGFP_CAPTURE_ORDERS", nullptr, 0) > 0;
+    eatingCapture = !captureDir.empty() && !cutsceneCapture && !kitchenCapture && !ordersCapture &&
+                    GetEnvironmentVariableA("CGFP_CAPTURE_EATING", nullptr, 0) > 0;
     char paydayMode[16] = {};
     paydayCapture = !captureDir.empty() && !cutsceneCapture && !kitchenCapture && !ordersCapture &&
                     GetEnvironmentVariableA("CGFP_CAPTURE_PAYDAY", paydayMode, sizeof(paydayMode)) > 0;
     paydayCaptureFail = paydayCapture && std::string_view(paydayMode) == "fail";
+    if (paydayCapture && std::string_view(paydayMode) == "ending") { // 마지막 날 통과(엔딩) 컷신을 찍는다
+        dayManager.day = DayManager::kLastDay;
+        dayManager.quota = DayManager::QuotaForDay(dayManager.day);
+        orderManager.day = dayManager.day;
+    }
     krabsCapture = !captureDir.empty() && !cutsceneCapture && !kitchenCapture && !ordersCapture && !paydayCapture &&
                    GetEnvironmentVariableA("CGFP_CAPTURE_KRABS", nullptr, 0) > 0;
     InputManager::SetCursorCaptured(captureDir.empty()); // 캡처 모드에선 마우스가 카메라를 돌리지 않게
@@ -273,6 +311,7 @@ void PlayScene::Exit() {
     spatulaPickup = nullptr;
     swingDoors.fill(nullptr);
     interactions.Clear(player);
+    servedTrays.clear();
     ingredientBoxMesh.reset();
     pendingIngredient.reset();
     pendingBundle.reset();
@@ -322,6 +361,8 @@ void PlayScene::SetupCustomers() {
             seat.transform.rotation.y = glm::degrees(std::atan2(toTable.x, toTable.y));
             seat.seatHeight = (kSeatTopY - kFloorY) * mapScale;
             seat.seatRadius = kSeatRadius * mapScale;
+            const glm::vec2 tray = table.table - glm::normalize(toTable) * kServedTrayFromTable;
+            seat.tablePoint = MapToWorld(glm::vec3(tray.x, kServedTrayY, tray.y));
             for (const glm::vec2& point : def.path)
                 seat.approachPath.push_back(MapToWorld(glm::vec3(point.x, kFloorY, point.y)));
             for (const glm::vec2& point : MakeExitPath(def))
@@ -330,7 +371,9 @@ void PlayScene::SetupCustomers() {
         }
     }
     CheckCustomerPaths(layout, seats);
+    customerManager.SetDay(dayManager.day); // 날이 갈수록 손님이 자주 온다
     customerManager.Setup(layout, std::move(seats), squidwardLoaded ? &squidward : nullptr, &orderManager);
+    servedTrays.assign(customerManager.GetSeatCount(), nullptr);
 
     // 자리마다 앉은 손님을 조준하는 서빙 대상. 트레이(접시 + 주문한 버거)를 들고 좌클릭하면 건넨다
     for (int i = 0; i < customerManager.GetSeatCount(); ++i) {
@@ -348,28 +391,20 @@ void PlayScene::SetupCustomers() {
             const float half = glm::clamp(customer->GetWidth() * 0.25f, 0.15f, 0.3f);
             return Collider(glm::vec3(feet.x - half, feet.y, feet.z - half), glm::vec3(feet.x + half, top, feet.z + half));
         };
-        hooks.serve = [this, i](ServeResult result) {
+        hooks.serve = [this, i](ServeResult result, TrayPickup& tray) {
             Customer* customer = customerManager.GetServableCustomer(i);
-            if (!customer) return;
+            if (!customer) return false;
             // 버거 값 = 재료 값의 합 (패티가 가장 비싸다). 주문 순서 그대로 쌓았으면 팁을 더 받는다
             const int price = RecipePrice(customer->order->recipe);
-            AddMoney(price + (result == ServeResult::Perfect ? TipFor(price) : 0));
+            const std::int64_t earned = price + (result == ServeResult::Perfect ? TipFor(price) : 0);
+            AddMoney(earned);
+            moneyPopups.push_back({ earned, glfwGetTime() }); // 돈 칸 아래에 "+$금액"이 떠오른다
             customerManager.Serve(*customer);
+            PutTrayOnTable(i, tray); // 받은 음식을 테이블에 놓고 먹는다
+            return true;
         };
         // 트레이 위 이쁜이 색·콜라·튀김을 서빙 판정에 넘긴다
-        hooks.trayExtras = [](const TrayPickup& tray) {
-            TrayExtras extras;
-            if (const auto* plate = dynamic_cast<const PlatePickup*>(tray.GetPlate()))
-                extras.pretty = plate->GetPrettyColor().has_value();
-            if (const auto* cup = dynamic_cast<const CupPickup*>(tray.GetCup()))
-                extras.cola = cup->IsDrinkComplete();
-            if (const auto* bag = dynamic_cast<const FryBag*>(tray.GetFryBag())) {
-                if (const auto type = bag->GetFryType())
-                    extras.side = *type == IngredientType::Coral ? SideOrder::CoralFries : SideOrder::Fries;
-                extras.sideCooked = bag->GetFryState() == CookState::Cooked;
-            }
-            return extras;
-        };
+        hooks.trayExtras = TrayExtrasOf;
         // 맞으면 계산대 소리, 틀리면 삑 소리 (화면 문구는 띄우지 않는다)
         hooks.feedback = [](ServeResult result) {
             if (IsServed(result)) SoundManager::PlaySFX("register", 0.9f);
@@ -462,6 +497,7 @@ void PlayScene::LoadMap() {
 
     player.Spawn(MapToWorld(kSpawnFeetInObj), kSpawnYaw);
     interactions.Clear(player);
+    servedTrays.clear();
     spatulaPickup = nullptr;
     swingDoors.fill(nullptr);
     if (spatula) {
@@ -699,6 +735,9 @@ void PlayScene::Update(float deltaTime) {
         bonusToday += 100;
         SoundManager::PlaySFX("coins", 0.8f, 0.05f);
     }
+    // 테스트용: 0 키를 누르면 시계가 자정(AM 12:00)으로 가서 정산 컷신이 강제로 시작된다
+    if (map && !paused && !unlockOpen && (InputManager::GetKeyDown(GLFW_KEY_0) || InputManager::GetKeyDown(GLFW_KEY_KP_0)))
+        dayManager.SkipToMidnight();
     if (unlockOpen && unlockCapture && map) UpdateCapture(deltaTime); // 캡처 중엔 창을 띄운 채로 찍는다
     if (unlockOpen) { // 해금 창이 떠 있는 동안엔 영업 시간도 멈춘다
         if (InputManager::GetKeyDown(GLFW_KEY_P) || InputManager::GetKeyDown(GLFW_KEY_ESCAPE)) {
@@ -769,8 +808,12 @@ void PlayScene::Update(float deltaTime) {
         // 영업 시간이 끝났다: 바로 정산 화면으로 가지 않고, 사장실의 집게사장에게 돈을 내러 가야 한다
         if (dayManager.IsFinished() && !shiftOver && krabsLoaded) {
             shiftOver = true;
-            TextTexture::Create(paydayHintText, "영업 끝! 사장실의 집게사장님께 오늘 번 돈을 내자", 32, true);
+            TextTexture::Create(paydayHintText, "영업 끝! 사장실의 집게사장님께 보고를 하자", 32, true);
             SoundManager::PlaySFX("bell", 0.8f);
+        } else if (shiftOver && dayManager.IsMidnight()) { // 자정까지 보고하지 않았다: 어디에 있든 정산 컷신으로 끌려간다
+            if (auto* held = dynamic_cast<PickupObject*>(player.heldObject)) held->Drop(player);
+            SetupPayday();
+            return;
         } else if (dayManager.IsFinished() && !krabsLoaded && sceneManager) { // 집게사장 모델이 없으면 예전처럼 바로 정산
             sceneManager->ChangeScene(std::make_unique<EndingScene>(
                 dayManager.day, TodaySales(), dayManager.quota, wallet, saveSlot));
@@ -849,6 +892,7 @@ void PlayScene::Update(float deltaTime) {
     }
     orderManager.Update(deltaTime);
     if (map) customerManager.Update(deltaTime, dayManager.IsOpen());
+    ClearLeftTrays();
     if (squidwardLoaded) squidward.Update(deltaTime);
 }
 
@@ -880,6 +924,32 @@ void PlayScene::DispenseTray() {
     tray->OnInteract(player);
     tray->UpdateHeld(player);
     interactions.Add(std::move(tray));
+}
+
+void PlayScene::PutTrayOnTable(int seatIndex, TrayPickup& tray) {
+    const std::vector<Seat>& seats = customerManager.GetSeats();
+    if (seatIndex < 0 || seatIndex >= static_cast<int>(seats.size())) return;
+    const Seat& seat = seats[seatIndex];
+    // 트레이 앞쪽(로컬 +Z, 들고 있을 때 플레이어 쪽)이 손님을 보게 돌려 테이블 윗면에 올린다
+    const glm::vec3 min = tray.GetModel().GetBoundsMin();
+    const glm::vec3 max = tray.GetModel().GetBoundsMax();
+    const glm::mat4 matrix = glm::translate(glm::mat4(1.0f), seat.tablePoint + glm::vec3(0.0f, 0.002f, 0.0f)) *
+        glm::rotate(glm::mat4(1.0f), glm::radians(seat.transform.rotation.y + 180.0f), glm::vec3(0, 1, 0)) *
+        glm::translate(glm::mat4(1.0f), glm::vec3(-(min.x + max.x) * 0.5f, -min.y, -(min.z + max.z) * 0.5f));
+    if (servedTrays[seatIndex] && servedTrays[seatIndex] != &tray) servedTrays[seatIndex]->Discard();
+    tray.HandOver(matrix);
+    servedTrays[seatIndex] = &tray;
+}
+
+void PlayScene::ClearLeftTrays() {
+    const std::vector<Seat>& seats = customerManager.GetSeats();
+    for (size_t i = 0; i < servedTrays.size() && i < seats.size(); ++i) {
+        if (!servedTrays[i]) continue;
+        const Customer* customer = seats[i].customer;
+        if (customer && customer->state == CustomerState::Eating) continue;
+        servedTrays[i]->Discard(); // 다 먹고 일어나면 트레이·접시·컵·봉지를 함께 치운다
+        servedTrays[i] = nullptr;
+    }
 }
 
 void PlayScene::SetupDrinkShelf() {
@@ -1348,7 +1418,8 @@ void PlayScene::Render() {
 
     // 주문을 마친 손님 머리 위의 주문 표시 (빌보드 카드 + 재료 모델로 쌓은 버거)
     useShader("map");
-    customerManager.RenderOrderMarkers(shaders, view, orderBurgerView);
+    customerManager.RenderOrderMarkers(shaders, view, orderBurgerView, ServeHighlightOrder(), ServeHighlightPulse());
+    shaders.SetVec3("uLightDirection", glm::normalize(kLightDirection)); // 주문 버거가 바꾼 빛을 가게 조명으로 되돌린다
     DrawGrillTimers(shaders, view);
 
     const Door* focusedDoor = dynamic_cast<Door*>(focusedObject);
@@ -1528,7 +1599,17 @@ void PlayScene::UpdateCapture(float deltaTime) {
         } else if (captureShot == 2 && counting && countTime >= 0.75f) {
             captureName = "krabs_count_b";
             captureSaveThisFrame = true;
-        } else if (captureShot >= 3 && krabsCaptureCounts >= 3 && !counting) {
+        } else if (captureShot == 3 && !counting) {
+            // 비스듬히 옆에서 앉은 모습 (위팔이 몸통을 파고들지 않는지 본다)
+            if (captureName != "krabs_side_pose") {
+                player.Spawn(MapToWorld(glm::vec3(-2544.8f, kFloorY, 2616.5f)), 102.0f);
+                player.camera.pitch = -12.0f;
+                captureName = "krabs_side_pose"; // 자리를 옮긴 다음 프레임에 찍는다
+            } else {
+                captureName = "krabs_side";
+                captureSaveThisFrame = true;
+            }
+        } else if (captureShot >= 4 && krabsCaptureCounts >= 3 && !counting) {
             if (sceneManager) sceneManager->RequestQuit();
         }
         return;
@@ -1674,11 +1755,16 @@ void PlayScene::UpdateCapture(float deltaTime) {
         }
         return;
     }
+    if (eatingCapture) {
+        UpdateEatingCapture(deltaTime);
+        return;
+    }
     if (ordersCapture) {
         // 홀 가운데에서 손님이 주문하고 자리에 앉기를 기다리며 몇 장 찍는다 (주문표·머리 위 주문 버거 확인용)
-        struct OrderShot { float time; float yawOffset; const char* name; };
+        struct OrderShot { float time; float yawOffset; const char* name; float pitch = 0.0f; };
         static const OrderShot kShots[] = {
-            { 25.0f, 180.0f, "orders_a" }, { 40.0f, 180.0f, "orders_b" },
+            { 25.0f, 180.0f, "orders_a", 14.0f }, // 머리 위 주문 버거가 보이게 올려 본다
+            { 40.0f, 180.0f, "orders_b" },
             { 55.0f, 0.0f, "orders_c" }, { 70.0f, 180.0f, "orders_d" },
             { 80.0f, 0.0f, "orders_serve" }, // 트레이를 들고 기다리는 손님을 조준 (흰 외곽선 확인용)
         };
@@ -1689,12 +1775,32 @@ void PlayScene::UpdateCapture(float deltaTime) {
         if (captureShot == 0 && captureTimer == 0.0f) {
             player.SetView(Player::View::FirstPerson);
             dayManager.Open(); // 간판을 뒤집지 않아도 바로 손님을 받는다
+            if (GetEnvironmentVariableA("CGFP_CAPTURE_FINE", nullptr, 0) > 0) wallet.Add(50); // 벌금 점검: 뗄 돈을 넣어 둔다
         }
         captureTimer += deltaTime;
+        // 벌금 점검(CGFP_CAPTURE_FINE): 20초쯤 앉아 기다리는 손님의 제한 시간을 다 쓴 것으로 만들어 화나서 나가게 하고,
+        // 빨간 "-$금액"이 뜬 화면을 찍고 끝낸다
+        if (GetEnvironmentVariableA("CGFP_CAPTURE_FINE", nullptr, 0) > 0) {
+            if (captureTimer >= 20.0f && captureName != "orders_fine") {
+                for (const auto& customer : customerManager.customers)
+                    if (customer->state == CustomerState::Waiting && customer->order) customer->order->waitTime = customer->order->timeLimit;
+                const bool fined = std::any_of(moneyPopups.begin(), moneyPopups.end(), [](const MoneyPopup& p) { return p.amount < 0; });
+                if (fined) {
+                    player.Spawn(MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f)), kSpawnYaw + 180.0f);
+                    captureName = "orders_fine";
+                    captureSaveThisFrame = true;
+                    std::cout << "[PlayScene] 벌금 점검: 잔액 " << wallet.GetBalance() << ", 오늘 매출 " << TodaySales() << std::endl;
+                }
+            } else if (captureName == "orders_fine" && !captureSaveThisFrame && sceneManager) {
+                sceneManager->RequestQuit();
+            }
+            return;
+        }
         const OrderShot& shot = kShots[captureShot];
         if (captureTimer >= shot.time - 0.5f && !captureSaveThisFrame && captureName != shot.name) {
             const glm::vec3 hallCenter = MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f));
             player.Spawn(hallCenter, kSpawnYaw + shot.yawOffset);
+            player.camera.pitch = shot.pitch;
             captureName = shot.name;
             if (std::string_view(shot.name) == "orders_serve") {
                 // 기다리는 손님 하나를 골라 홀 가운데 쪽에서 1.25월드 떨어져(상호작용 거리 안) 가슴을 보게 선다
@@ -1739,6 +1845,120 @@ void PlayScene::UpdateCapture(float deltaTime) {
     }
 }
 
+void PlayScene::UpdateEatingCapture(float deltaTime) {
+    if (captureTimer == 0.0f) {
+        player.SetView(Player::View::FirstPerson);
+        player.Spawn(MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f)), kSpawnYaw);
+        dayManager.Open(); // 간판을 뒤집지 않아도 바로 손님을 받는다
+    }
+    captureTimer += deltaTime;
+    if (captureTimer > 240.0f) {
+        std::cerr << "[PlayScene] 먹기 캡처: 시간 안에 끝내지 못했습니다\n";
+        if (sceneManager) sceneManager->RequestQuit();
+        return;
+    }
+    const std::vector<Seat>& seats = customerManager.GetSeats();
+
+    // 1) 음식을 기다리는 손님이 생기면 주문대로 만든 버거를 접시·트레이에 올려 실제 서빙 경로로 건넨다
+    if (eatingCaptureSeat < 0) {
+        for (int i = 0; i < customerManager.GetSeatCount(); ++i) {
+            const Customer* customer = customerManager.GetServableCustomer(i);
+            if (!customer) continue;
+            const Recipe& recipe = customer->order->recipe;
+            auto trayModel = std::make_unique<Model>();
+            auto plateModel = std::make_unique<Model>();
+            if (!trayModel->LoadObj(kTrayPath) || !plateModel->LoadObj(kPlatePath)) return;
+            auto trayObject = std::make_unique<TrayPickup>(std::move(trayModel));
+            auto plateObject = std::make_unique<PlatePickup>(std::move(plateModel));
+            TrayPickup* tray = trayObject.get();
+            PlatePickup* plate = plateObject.get();
+            interactions.Add(std::move(trayObject));
+            interactions.Add(std::move(plateObject));
+            auto addSauces = [&] {
+                for (int k = 0; k < recipe.ketchup; ++k) plate->AddSauce(IngredientType::Ketchup);
+                for (int k = 0; k < recipe.mustard; ++k) plate->AddSauce(IngredientType::Mustard);
+            };
+            bool saucesAdded = false;
+            for (IngredientType type : recipe.ingredients) {
+                if (type == IngredientType::Ketchup || type == IngredientType::Mustard) {
+                    plate->AddSauce(type);
+                    continue;
+                }
+                if (type == IngredientType::Top_Bun && !saucesAdded) { addSauces(); saucesAdded = true; }
+                auto model = std::make_shared<Model>();
+                if (!model->LoadObj(IngredientModelPath(type))) continue;
+                Ingredient ingredient(type);
+                if (type == IngredientType::Patty) ingredient.AdvanceCooking(Ingredient::kCookedSeconds);
+                plate->AddIngredient(model, ingredient);
+            }
+            if (!saucesAdded) addSauces();
+            player.heldObject = plate;
+            plate->UseOn(player, tray);
+            player.heldObject = tray;
+            for (const auto& object : interactions.Objects()) {
+                auto* target = dynamic_cast<ServeTarget*>(object.get());
+                if (target && target->GetSeat() == i) target->ReceiveItem(player, *tray);
+            }
+            if (player.heldObject) { // 판정에 떨어졌다 (해금 메뉴가 섞인 주문 등)
+                std::cerr << "[PlayScene] 먹기 캡처: 서빙 실패 (CGFP_CAPTURE_LOCKED로 기본 메뉴만 받게 실행)\n";
+                if (sceneManager) sceneManager->RequestQuit();
+                return;
+            }
+            eatingCaptureSeat = i;
+            eatingCaptureServedAt = captureTimer;
+            std::cout << "[PlayScene] 먹기 캡처: " << seats[i].number << "번 테이블에 서빙 (" << captureTimer << "초)" << std::endl;
+            break;
+        }
+        return;
+    }
+
+    // 2) 테이블 너머(맞은편 의자 뒤)에서 먹는 모습을 몇 장, 홀 쪽 옆에서 한 장 → 떠난 뒤 빈 테이블
+    const Seat& seat = seats[eatingCaptureSeat];
+    glm::vec3 across = seat.tablePoint - seat.transform.position;
+    across.y = 0.0f;
+    across = glm::normalize(across);
+    glm::vec3 side(-across.z, 0.0f, across.x);
+    const glm::vec3 hallCenter = MapToWorld(glm::vec3(-2576.7f, kFloorY, 2578.0f));
+    if (glm::dot(hallCenter - seat.transform.position, side) < 0.0f) side = -side; // 벽 말고 홀 쪽 옆에서 본다
+    const float unit = mapScale; // OBJ 1 단위 (의자 ↔ 테이블 가운데가 약 4.8)
+    auto lookFrom = [&](const glm::vec3& eyeFeet, const glm::vec3& target) {
+        player.Spawn(glm::vec3(eyeFeet.x, seat.transform.position.y, eyeFeet.z), 0.0f);
+        const glm::vec3 to = target - player.camera.position;
+        player.Spawn(glm::vec3(eyeFeet.x, seat.transform.position.y, eyeFeet.z), glm::degrees(std::atan2(to.z, to.x)));
+        player.camera.pitch = glm::degrees(std::atan2(to.y, glm::length(glm::vec2(to.x, to.z))));
+    };
+    const glm::vec3 lookAt = glm::mix(seat.tablePoint, seat.transform.position + glm::vec3(0.0f, seat.seatHeight * 1.6f, 0.0f), 0.45f);
+    const glm::vec3 frontFeet = seat.transform.position + across * (13.0f * unit);
+    const glm::vec3 sideFeet = seat.transform.position + across * (3.0f * unit) + side * (9.0f * unit);
+    const Customer* customer = seat.customer;
+    const bool gone = !customer || customer->state != CustomerState::Eating;
+    if (gone && eatingCaptureLeftAt < 0.0f) eatingCaptureLeftAt = captureTimer;
+
+    struct EatingShot { float at; bool sideView; const char* name; };
+    static const EatingShot kShots[] = {
+        { 1.0f, false, "eating_a" }, { 1.8f, false, "eating_b" }, { 2.6f, false, "eating_c" },
+        { 3.4f, false, "eating_d" }, { 4.4f, true, "eating_side" },
+    };
+    if (captureShot < std::size(kShots)) {
+        const EatingShot& shot = kShots[captureShot];
+        lookFrom(shot.sideView ? sideFeet : frontFeet, lookAt);
+        if (captureTimer - eatingCaptureServedAt >= shot.at) {
+            captureName = shot.name;
+            captureSaveThisFrame = true;
+        }
+        return;
+    }
+    if (captureShot == std::size(kShots)) {
+        lookFrom(frontFeet, lookAt);
+        if (eatingCaptureLeftAt >= 0.0f && captureTimer - eatingCaptureLeftAt >= 1.5f) {
+            captureName = "eating_after"; // 손님이 일어나 떠나는 중: 트레이가 치워졌는지 본다
+            captureSaveThisFrame = true;
+        }
+        return;
+    }
+    if (sceneManager) sceneManager->RequestQuit();
+}
+
 void PlayScene::SaveCapture(int width, int height) {
     captureSaveThisFrame = false;
     std::vector<unsigned char> pixels(static_cast<size_t>(width) * height * 3);
@@ -1757,7 +1977,7 @@ void PlayScene::SaveCapture(int width, int height) {
         return;
     }
     ++captureShot;
-    if (!ordersCapture) captureTimer = 0.0f; // 주문 캡처는 영업 시작부터 잰 시각에 찍는다
+    if (!ordersCapture && !eatingCapture) captureTimer = 0.0f; // 주문 캡처는 영업 시작부터 잰 시각에 찍는다
     player.debugClip.clear(); // 다음 장면에서 클립을 처음부터 다시 튼다
 }
 
@@ -1854,6 +2074,38 @@ void PlayScene::DrawShiftHud(int width, int height) {
         glm::vec4(0.57f, 0.68f, 0.51f, 1.0f));
 
     ui.DrawHudText(amount, rect.x + 73.0f * scale, rect.y + 10.0f * scale, scale, ink);
+
+    // 번 돈: 돈 칸 아래 오른쪽 맞춤으로 초록 "+$금액"이 떠오르며 사라진다 (글꼴에 '+'가 없어 사각형 두 개로 그린다).
+    // 벌금(음수)은 빨간 "-$금액" (가로 막대 하나)
+    const double now = glfwGetTime();
+    moneyPopups.erase(std::remove_if(moneyPopups.begin(), moneyPopups.end(),
+        [&](const MoneyPopup& popup) { return now - popup.start > kMoneyPopupSeconds; }), moneyPopups.end());
+    float stackY = rect.y + rect.w + 10.0f * scale;
+    for (auto it = moneyPopups.rbegin(); it != moneyPopups.rend(); ++it) {
+        const float t = static_cast<float>((now - it->start) / kMoneyPopupSeconds); // 0~1
+        const float alpha = t < 0.7f ? 1.0f : 1.0f - (t - 0.7f) / 0.3f;
+        const float y = stackY + (1.0f - t) * 14.0f * scale; // 아래에서 위로 떠오른다
+        const bool fine = it->amount < 0;
+        const std::string text = Wallet::FormatAmount(fine ? -it->amount : it->amount);
+        const float textWidth = glyphWidth * scale * static_cast<float>(text.size());
+        const float plusSize = 20.0f * scale, plusBar = 5.0f * scale;
+        const float textX = right - textWidth - 6.0f * scale;
+        const float plusX = textX - plusSize - 6.0f * scale;
+        const float plusY = y + 5.0f * scale;
+        const auto drawPopup = [&](float dx, float dy, const glm::vec4& color) {
+            // '-'는 '+'의 가로 막대보다 짧고 가늘게, 글자 바로 앞에 붙인다
+            const float barWidth = fine ? plusSize * 0.5f : plusSize;
+            const float barHeight = fine ? plusBar * 0.7f : plusBar;
+            const float barX = fine ? textX - barWidth - 4.0f * scale : plusX;
+            ui.DrawRect(glm::vec4(barX + dx, plusY + dy + (plusSize - barHeight) * 0.5f, barWidth, barHeight), color);
+            if (!fine) ui.DrawRect(glm::vec4(plusX + dx + (plusSize - plusBar) * 0.5f, plusY + dy, plusBar, plusSize), color);
+            ui.DrawHudText(text, textX + dx, y + dy, scale, color);
+        };
+        drawPopup(2.0f * scale, 2.0f * scale, fine ? glm::vec4(0.18f, 0.03f, 0.03f, 0.7f * alpha)
+                                                   : glm::vec4(0.05f, 0.15f, 0.08f, 0.7f * alpha)); // 그림자
+        drawPopup(0.0f, 0.0f, fine ? glm::vec4(0.95f, 0.25f, 0.22f, alpha) : glm::vec4(0.2f, 0.85f, 0.3f, alpha));
+        stackY += 38.0f * scale; // 여러 개가 동시에 뜨면 아래로 쌓는다
+    }
     ui.End();
 }
 
@@ -1934,6 +2186,30 @@ void PlayScene::DrawGrillTimers(ShaderManager& shaders, const glm::mat4& view) {
     if (started) shaders.SetBool("uUnlit", false);
 }
 
+const Order* PlayScene::ServeHighlightOrder() const {
+    const auto* tray = dynamic_cast<const TrayPickup*>(player.heldObject);
+    if (!tray) return nullptr;
+    // 서빙 대상(ServeTarget)과 같은 판정으로, 건네면 받을 손님만 고른다
+    const auto* plate = dynamic_cast<const PlatePickup*>(tray->GetPlate());
+    const TrayExtras extras = TrayExtrasOf(*tray);
+    const Order* best = nullptr;
+    float bestLeft = 0.0f;
+    for (int i = 0; i < customerManager.GetSeatCount(); ++i) {
+        const Customer* customer = customerManager.GetServableCustomer(i);
+        if (!customer || !customer->order) continue;
+        const ServeResult result = JudgeTray(plate ? &plate->GetBurgerData() : nullptr, plate && plate->IsBunBase(),
+                                             extras, customer->order->recipe);
+        if (!IsServed(result)) continue;
+        const float left = orderManager.GetTimeLeft(*customer->order);
+        if (!best || left < bestLeft) { best = customer->order; bestLeft = left; }
+    }
+    return best;
+}
+
+float PlayScene::ServeHighlightPulse() {
+    return 0.5f + 0.5f * std::sin(static_cast<float>(glfwGetTime()) * kServeHighlightSpeed);
+}
+
 void PlayScene::DrawOrderTickets(int width, int height) {
     // 창구에 들어간 주문마다 영수증 한 장을 화면 위에 띄운다. 음식을 받으면(served) 바로 사라진다.
     // 종이·남은 시간 바는 UI로 그리고, 주문 버거는 실제 재료 모델을 영수증 안 작은 뷰포트에 3D로 그린다
@@ -1967,6 +2243,7 @@ void PlayScene::DrawOrderTickets(int width, int height) {
         const float left = (kTicketRect.z - total) * 0.5f + static_cast<float>(index) * (kTicketExtraSize + kTicketExtraGap);
         return glm::vec4(left, extraRowTop(order), kTicketExtraSize, kTicketExtraSize);
     };
+    const Order* highlight = ServeHighlightOrder();
     std::vector<Ticket> tickets;
     for (const auto& order : orderManager.orders) {
         if (order->state != OrderState::Submitted || order->served) continue;
@@ -1977,6 +2254,7 @@ void PlayScene::DrawOrderTickets(int width, int height) {
             rect.w = std::max(kTicketRect.w, extraRowTop(*order) + kTicketExtraSize + kTicketBottomPad) * scale;
         rect.x += (kTicketRect.z + kTicketSpacing) * scale * static_cast<float>(tickets.size());
         rect.y = -rect.w + (rect.y + rect.w) * ease; // 화면 위에서 내려온다
+        if (order.get() == highlight) rect.y += kTicketHighlightDrop * scale; // 받을 손님의 주문표는 조금 내려온다
         tickets.push_back({ order.get(), rect });
     }
     if (tickets.empty()) return;
@@ -1988,6 +2266,12 @@ void PlayScene::DrawOrderTickets(int width, int height) {
     for (const Ticket& ticket : tickets) {
         const glm::vec4& rect = ticket.rect;
         ui.DrawImage(kTicketPaperPath, rect + glm::vec4(4.0f, 4.0f, 0.0f, 0.0f) * scale, kTicketShadowColor);
+        if (ticket.order == highlight) { // 받을 손님의 주문표: 종이 뒤에 노란 테두리를 깜빡이게 두른다
+            const float rim = kTicketHighlightRim * scale;
+            glm::vec4 color = kTicketHighlightColor;
+            color.a = ServeHighlightPulse(); // 투명 ↔ 불투명
+            ui.DrawImage(kTicketPaperPath, rect + glm::vec4(-rim, -rim, 2.0f * rim, 2.0f * rim), color);
+        }
         ui.DrawImage(kTicketPaperPath, rect, kTicketPaperColor);
         // 남은 시간 바: 머리 위 표시와 같은 색(초록 → 노랑 → 빨강)으로 왼쪽부터 줄어든다
         const glm::vec4 track = inside(rect, kTicketTimeBar);
@@ -2236,7 +2520,7 @@ void PlayScene::SetupIntro() {
     intro.AddLine({ 10.1f, 13.8f, "집게사장", "오늘부터 하루 할당량을 정하겠다. 못 채우면… 넌 해고야!", kKrabsColor });
     intro.AddLine({ 14.0f, 16.2f, "스폰지밥", "해고요?! 안 돼요 사장님! 열심히 할게요!", kSpongeBobColor });
     intro.AddLine({ 16.4f, kIntroDuration, "스폰지밥", "준비됐어요! 준비됐어요! 준비됐어요!", kSpongeBobColor });
-    intro.SetDuration(kIntroDuration);
+    intro.SetDuration(kIntroDuration + kLetterboxOut + 0.1f); // 마지막 대사가 끝난 뒤에 띠가 걷히게 (정산 컷신과 같다)
     intro.ScaleTime(kIntroPace);
     // 대사마다 Enter를 기다린다. 걷는 도중에 멈추면 제자리걸음이 되므로, 집게사장이 걷는 동안엔 대사가 끝나지 않게 시각을 맞춰 뒀다
     intro.waitForInput = true;
@@ -2531,6 +2815,7 @@ void PlayScene::DrawStartBanner(int width, int height) {
 // 영업 시간이 끝나면 사장실로 가서 빈손으로 집게사장을 조준하고 E → 책상 앞 컷신 → 정산 화면.
 namespace {
 constexpr float kPaydayDuration = 13.0f;
+constexpr float kPaydayEndingDuration = 17.0f; // 엔딩(마지막 날 통과)이면 집게사장의 부탁 대사가 여기까지 이어진다
 constexpr float kPaydayPace = 1.3f;          // 대사를 읽을 시간이 넉넉하도록 늘린다
 constexpr float kPaydayReportTime = 6.0f;    // 스폰지밥이 매출을 말하는 대사
 constexpr float kPaydayVerdictTime = 9.0f;   // 집게사장이 할당량 판정을 말하는 대사 (기뻐하기 / 호통)
@@ -2566,35 +2851,43 @@ void PlayScene::SetupPayday() {
     SeatKrabs();
     if (Door* office = swingDoors[2]) office->SetOpen(false);
 
+    // 정산 컷신의 샷은 모두 고정 카메라다 (키 하나 = 샷 동안 움직이지 않는다. 샷이 바뀔 때만 컷으로 넘어간다)
     // 샷 1 (0 ~ 6초): 사장실 문 옆에서 책상 앞 스폰지밥과 앉은 집게사장을 함께 본다
     Cutscene::Shot wide;
     wide.fovDegrees = 50.0f;
-    wide.position = { { 0.0f, obj(-2554.0f, -116.6f, 2609.5f) }, { 6.0f, obj(-2552.6f, -116.9f, 2610.4f) } };
-    wide.target = { { 0.0f, obj(-2546.5f, -120.6f, 2620.0f) }, { 6.0f, obj(-2546.5f, -120.4f, 2620.5f) } };
+    wide.position = { { 0.0f, obj(-2554.0f, -116.6f, 2609.5f) } };
+    wide.target = { { 0.0f, obj(-2546.5f, -120.6f, 2620.0f) } };
     intro.AddShot(wide);
     // 샷 2 (6 ~ 9초): 책상 너머(집게사장 쪽)에서 매출을 보고하는 스폰지밥
     Cutscene::Shot report;
     report.fovDegrees = 45.0f;
-    report.position = { { 6.0f, obj(-2551.8f, -117.4f, 2623.2f) }, { 9.0f, obj(-2551.2f, -117.6f, 2622.6f) } };
-    report.target = { { 6.0f, obj(-2546.5f, -122.0f, 2614.6f) }, { 9.0f, obj(-2546.5f, -122.0f, 2614.6f) } };
+    report.position = { { 6.0f, obj(-2551.8f, -117.4f, 2623.2f) } };
+    report.target = { { 6.0f, obj(-2546.5f, -122.0f, 2614.6f) } };
     intro.AddShot(report);
-    // 샷 3 (9초 ~): 스폰지밥 머리 너머에서 집게사장을 천천히 당겨 잡는다 (집게발이 얼굴을 가리지 않을 만큼 떨어져서)
+    // 샷 3 (9초 ~): 스폰지밥 머리 너머에서 집게사장을 잡는다 (집게발이 얼굴을 가리지 않을 만큼 떨어져서)
     Cutscene::Shot verdict;
     verdict.fovDegrees = 42.0f;
-    verdict.position = { { 9.0f, obj(-2549.6f, -117.0f, 2610.2f) }, { kPaydayDuration, obj(-2549.0f, -117.3f, 2612.0f) } };
-    verdict.target = { { 9.0f, obj(kKrabsSeatInObj.x, -119.4f, kKrabsSeatInObj.z) },
-                       { kPaydayDuration, obj(kKrabsSeatInObj.x, -119.3f, kKrabsSeatInObj.z) } };
+    verdict.position = { { 9.0f, obj(-2549.6f, -117.0f, 2610.2f) } };
+    verdict.target = { { 9.0f, obj(kKrabsSeatInObj.x, -119.4f, kKrabsSeatInObj.z) } };
     intro.AddShot(verdict);
 
     intro.AddLine({ 0.6f, 3.2f, "스폰지밥", "사장님! 오늘 영업 끝났어요!", kSpongeBobColor });
     intro.AddLine({ 3.4f, 5.8f, "집게사장", "오오, 스폰지밥! 어디, 오늘 번 돈 좀 보자.", kKrabsColor });
     intro.AddLine({ kPaydayReportTime, 8.8f, "스폰지밥", "오늘 매출은 " + sales + "이에요!", kSpongeBobColor });
+    // 마지막 날을 통과하면 엔딩: 집게사장이 늘어난 매출을 칭찬하고 앞으로도 잘 부탁한다는 대사를 하나 더 한다
+    const bool ending = paydayPassed && finalDay;
     std::string verdictText;
     if (!paydayPassed) verdictText = "할당량은 " + quota + "인데 고작 " + sales + "?! 스폰지밥, 넌 해고야!";
-    else if (finalDay) verdictText = "일주일 할당량을 다 채웠군! 넌 집게리아 최고의 직원이다!";
+    else if (ending) verdictText = "요즘 우리 가게 매출이 아주 많이 늘었구나! 이게 다 네 덕분이다, 스폰지밥!";
     else verdictText = "할당량 " + quota + " 달성! 돈, 돈, 돈! 내일도 이렇게만 벌어 와라!";
     intro.AddLine({ kPaydayVerdictTime, kPaydayDuration, "집게사장", verdictText, kKrabsColor });
-    intro.SetDuration(kPaydayDuration);
+    if (ending) {
+        intro.AddLine({ kPaydayDuration, kPaydayEndingDuration - 0.4f, "집게사장", "앞으로도 잘 부탁한다! 집게리아는 너만 믿는다!", kKrabsColor });
+        intro.AddLine({ kPaydayEndingDuration - 0.2f, kPaydayEndingDuration + 3.0f, "스폰지밥", "네, 사장님! 내일도 맛있는 게살 버거를 만들게요!", kSpongeBobColor });
+    }
+    // 위아래 띠는 끝나기 kLetterboxOut초 전부터 걷힌다. 마지막 대사가 끝난 뒤에 걷히도록 그만큼 더 둔다
+    // (안 두면 마지막 대사에서 Enter를 기다리는 동안 띠가 빠지며 위쪽 안내 글자가 잘린다)
+    intro.SetDuration((ending ? kPaydayEndingDuration + 3.0f : kPaydayDuration) + kLetterboxOut + 0.1f);
     intro.ScaleTime(kPaydayPace);
     intro.waitForInput = true;
     intro.Start();

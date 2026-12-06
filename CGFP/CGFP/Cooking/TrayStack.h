@@ -124,7 +124,11 @@ public:
         PickupObject::Discard();
     }
     void UpdateHeld(const Player& player) override { UpdateHeldFlatItem(player); }
+    // 손님에게 건넨다: 테이블 위에 내려놓고, 손님이 나갈 때(씬이 Discard할 때)까지 아무도 집지 못한다
+    void HandOver(const glm::mat4& tableMatrix) { SetWorldMatrix(tableMatrix); handedOver = true; }
+    bool IsHandedOver() const override { return handedOver; }
 private:
+    bool handedOver = false;
     PickupObject* cup = nullptr; // 상호작용 배열이 소유한다.
     PickupObject* plate = nullptr;
     PickupObject* fryBag = nullptr;

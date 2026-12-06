@@ -2,6 +2,7 @@
 #include "Character/Customer.h"
 #include "Cooking/Seat.h"
 
+#include <functional>
 #include <memory>
 #include <random>
 #include <vector>
@@ -37,7 +38,9 @@ public:
     // 하얀 둥근 카드 → 남은 시간만큼 높이가 줄어드는 색 카드(초록·노랑·빨강)를 겹치고,
     // 그 앞에 손님이 주문한 버거를 실제 재료 모델로 쌓아 카메라 쪽으로 세워 그린다.
     // "map" 셰이더가 Use되고 uView·uProjection이 설정된 상태에서 부른다 (카드는 uUnlit으로 조명을 끈다)
-    void RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view, OrderBurgerView& burgerView) const;
+    // highlight: 들고 있는 트레이를 받을 손님의 주문. 그 표시는 노란 테두리를 두르고 pulse(0~1)에 맞춰 반짝인다
+    void RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view, OrderBurgerView& burgerView,
+                            const Order* highlight = nullptr, float pulse = 0.0f) const;
 
     float orderMarkerSize = 0.3f;  // 카드 한 변(월드)
     float orderMarkerGap = 0.12f;  // 정수리와 카드 아랫변 사이 간격(월드)
@@ -55,9 +58,31 @@ public:
     int GetTeamCount() const { return static_cast<int>(customers.size()); }
     const std::vector<Seat>& GetSeats() const { return seats; }
 
+    // 제한 시간 안에 음식을 못 받고 화나서 나가는 손님이 생길 때 한 번 부른다 (PlayScene이 벌금을 뗀다)
+    std::function<void()> onCustomerMissed;
+
     int maxTeams = 6;
-    float minSpawnSeconds = 5.0f;
-    float maxSpawnSeconds = 10.0f;
+    // 다음 손님까지의 간격(초). SetDay가 날짜에 맞춰 정한다 (기본값은 1일차)
+    float minSpawnSeconds = 25.0f;
+    float maxSpawnSeconds = 40.0f;
+    // 날이 갈수록 손님이 자주 온다: 1일차 25~40초(하루 약 13팀) → 7일차 12~20초(약 26팀).
+    // Setup보다 먼저 불러야 첫 손님 시계에도 맞는 간격이 쓰인다
+    void SetDay(int day) {
+        struct Interval { float min, max; };
+        static constexpr Interval kIntervals[] = {
+            { 25.0f, 40.0f }, // 1일차
+            { 23.0f, 37.0f }, // 2일차
+            { 21.0f, 34.0f }, // 3일차
+            { 19.0f, 31.0f }, // 4일차
+            { 17.0f, 28.0f }, // 5일차
+            { 14.0f, 24.0f }, // 6일차
+            { 12.0f, 20.0f }, // 7일차
+        };
+        constexpr int count = static_cast<int>(sizeof(kIntervals) / sizeof(kIntervals[0]));
+        const Interval& interval = kIntervals[(day < 1 ? 1 : day > count ? count : day) - 1];
+        minSpawnSeconds = interval.min;
+        maxSpawnSeconds = interval.max;
+    }
     float minOrderDelay = 1.5f; // 계산대 맨 앞에 서서 메뉴 고민하는 시간
     float maxOrderDelay = 3.0f;
     float minEatSeconds = 8.0f;  // 밥 먹는 시간. 지나면 일어나서 입구로 나간다

@@ -38,6 +38,10 @@ inline const glm::vec3 kShopSignPosition(-2564.9f, -118.3f, 2554.65f);
 inline const glm::vec3 kEntranceInObj(-2576.7f, kFloorY, 2557.5f);
 inline const glm::vec3 kCounterFrontInObj(-2576.7f, kFloorY, 2589.6f);
 inline constexpr float kSeatTopY = -122.45f;
+// 손님 테이블 윗면은 가운데(-121.72)에서 반지름 3 테두리(-121.42)로 조금씩 올라가는 얕은 원뿔이다.
+// 서빙한 트레이는 테두리 높이에 올려 바깥 모서리가 윗면에 묻히지 않게 한다
+inline constexpr float kServedTrayY = -121.42f;
+inline constexpr float kServedTrayFromTable = 1.6f;   // 서빙한 트레이 가운데: 테이블 가운데에서 손님 쪽으로 이만큼 (OBJ 단위)
 inline constexpr float kSeatRadius = 1.6f;
 inline const glm::vec3 kRackHook(-2559.415f, -113.885f, 2616.975f);
 inline constexpr float kBottleScale = 17.6f;

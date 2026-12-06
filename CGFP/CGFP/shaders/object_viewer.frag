@@ -11,6 +11,9 @@ uniform float uOpacity;
 uniform sampler2D uTexture;
 uniform bool uUseTexture;
 uniform bool uUnlit; // 조명 없이 텍스처·색 그대로 (빌보드 아이콘). 쓴 뒤 false로 되돌린다
+// 켜면 법선을 uLightFrame으로 돌린 공간에서 조명을 계산한다 (머리 위 주문 버거를 주문표 속 버거와 같은 조명으로). 쓴 뒤 끈다
+uniform bool uUseLightFrame;
+uniform mat4 uLightFrame;
 uniform float uFillTop; // uUnlit일 때만: 텍스처 세로 좌표가 이보다 위인 픽셀은 버린다 (1 = 다 그림). 남은 시간 표시용
 
 uniform bool uUsePrettyBurgerTint;
@@ -32,6 +35,7 @@ void main()
 {
     vec3 normal = normalize(vNormal);
     if (uReferenceLighting && !gl_FrontFacing) normal = -normal;
+    if (uUseLightFrame) normal = normalize(mat3(uLightFrame) * normal);
 
     float diffuse = max(dot(normal, normalize(-uLightDirection)), 0.0);
     vec3 illumination = vec3(0.22 + diffuse * 0.78);

@@ -2,7 +2,7 @@
 
 class SceneManager;
 
-// 모든 씬의 공통 부모. TitleScene, CutsceneScene, PlayScene, EndingScene이 상속한다.
+// 모든 씬의 공통 부모. TitleScene, PlayScene, EndingScene이 상속한다.
 class Scene {
 public:
     virtual ~Scene() = default;

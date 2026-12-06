@@ -27,6 +27,10 @@ const char* kOrderCardTexture = "ui/order_card.png";
 constexpr float kOrderBurgerFit = 0.78f;    // 카드 한 변 대비 버거가 차지하는 크기
 constexpr float kOrderBurgerTilt = 20.0f;   // 버거 윗면이 보이게 카메라 쪽으로 숙이는 각도(도)
 constexpr float kOrderLayerGap = 0.002f;    // 겹친 장끼리 카메라 쪽으로 띄우는 거리(월드). 깊이 깜빡임 방지
+const glm::vec3 kTicketLightDirection(-0.4f, -1.0f, -0.7f); // 주문표 속 버거를 비추는 빛 (PlayScene::DrawOrderTickets와 같게)
+// 들고 있는 트레이를 받을 손님의 표시: 카드보다 이만큼 큰 노란 테두리 카드. 투명과 불투명 사이로 천천히 반짝인다
+constexpr float kOrderHighlightRim = 1.22f;
+const glm::vec3 kOrderHighlightColor(1.0f, 0.85f, 0.2f);
 
 float YawOf(const glm::vec3& direction) {
     return glm::degrees(std::atan2(direction.x, direction.z));
@@ -121,7 +125,10 @@ bool CustomerManager::UpdateLeaving(Customer& customer) {
         // 일어나서 나간다. 주문은 끝났으니 주문표를 지운다
         if (customer.state == CustomerState::Ordering)
             queue.erase(std::remove(queue.begin(), queue.end(), &customer), queue.end()); // 계산대 줄에서 빠진다
-        if (timedOut && !finishedEating) SoundManager::PlaySFX("angry", 0.8f, 0.08f); // 못 먹고 화나서 나간다
+        if (timedOut && !finishedEating) { // 못 먹고 화나서 나간다
+            SoundManager::PlaySFX("angry", 0.8f, 0.08f);
+            if (onCustomerMissed) onCustomerMissed();
+        }
         customer.state = CustomerState::Leaving;
         customer.stateTime = 0.0f;
         if (customer.order) {
@@ -289,7 +296,8 @@ void CustomerManager::Render(ShaderManager& shaders) const {
     for (const auto& customer : customers) customer->Render(shaders);
 }
 
-void CustomerManager::RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view, OrderBurgerView& burgerView) const {
+void CustomerManager::RenderOrderMarkers(ShaderManager& shaders, const glm::mat4& view, OrderBurgerView& burgerView,
+                                         const Order* highlight, float pulse) const {
     ResourceManager& resources = ResourceManager::Get();
     Mesh* quad = resources.GetQuad();
     Texture* card = resources.GetTexture(kOrderCardTexture);
@@ -305,6 +313,7 @@ void CustomerManager::RenderOrderMarkers(ShaderManager& shaders, const glm::mat4
     const glm::vec3 cameraRight(view[0][0], view[1][0], view[2][0]); // 바로 위·아래에서 볼 때 대신 쓴다
     for (const auto& customer : customers) {
         if (!customer->visible || !customer->HasPlacedOrder() || !customer->order) continue;
+        const bool highlighted = highlight && customer->order == highlight;
         const glm::vec3 center =
             customer->GetHeadTop() + glm::vec3(0.0f, orderMarkerGap + orderMarkerSize * 0.5f, 0.0f);
         const glm::vec3 offset = cameraPosition - center;
@@ -327,8 +336,19 @@ void CustomerManager::RenderOrderMarkers(ShaderManager& shaders, const glm::mat4
         shaders.SetBool("uUnlit", true);
         shaders.SetBool("uUseTexture", true);
         shaders.SetFloat("uOpacity", 1.0f);
-        // 1) 하얀 둥근 카드 (깊이를 쓴다: 뒤의 다른 물체를 가린다)
         card->Bind(0);
+        // 0) 받을 손님이면 카드 뒤에 조금 더 큰 노란 카드를 깔아 테두리처럼 보이게 한다 (pulse로 투명 ↔ 불투명이 오간다)
+        if (highlighted) {
+            shaders.SetVec3("uColor", kOrderHighlightColor);
+            shaders.SetFloat("uFillTop", 1.0f);
+            shaders.SetFloat("uOpacity", pulse);
+            glDepthMask(GL_FALSE); // 투명할 때 뒤의 다른 표시를 가리지 않게 깊이를 쓰지 않는다
+            const float rim = orderMarkerSize * kOrderHighlightRim;
+            draw(rim, rim, -1);
+            glDepthMask(GL_TRUE);
+            shaders.SetFloat("uOpacity", 1.0f);
+        }
+        // 1) 하얀 둥근 카드 (깊이를 쓴다: 뒤의 다른 물체를 가린다)
         shaders.SetVec3("uColor", glm::vec3(1.0f));
         shaders.SetFloat("uFillTop", 1.0f);
         draw(orderMarkerSize, orderMarkerSize, 0);
@@ -363,7 +383,16 @@ void CustomerManager::RenderOrderMarkers(ShaderManager& shaders, const glm::mat4
         base = base * glm::rotate(glm::mat4(1.0f), glm::radians(kOrderBurgerTilt), glm::vec3(1.0f, 0.0f, 0.0f)) *
                glm::scale(glm::mat4(1.0f), glm::vec3(burgerScale)) *
                glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -stack.height * 0.5f, 0.0f));
+        // 가게 조명만 받으면 어둡다. 주문표 속 버거와 똑같이 보이게, 버거 자신의 좌표계(세운 버거를 카메라가
+        // 조금 내려다보는 모습 = 주문표와 같은 구도)로 법선을 돌려 주문표와 같은 빛으로 그린다
+        glm::mat3 frame(base);
+        for (int axis = 0; axis < 3; ++axis) frame[axis] = glm::normalize(frame[axis]);
+        shaders.SetBool("uUseLightFrame", true);
+        shaders.SetMat4("uLightFrame", glm::mat4(glm::transpose(frame)));
+        shaders.SetVec3("uLightDirection", glm::normalize(kTicketLightDirection));
+        shaders.SetBool("uReferenceLighting", true);
         burgerView.Draw(shaders, stack, base, cameraPosition);
+        shaders.SetBool("uUseLightFrame", false);
     }
 
     glDisable(GL_BLEND);

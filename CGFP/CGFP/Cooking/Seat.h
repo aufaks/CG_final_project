@@ -17,4 +17,5 @@ public:
     std::vector<glm::vec3> approachPath; // 계산대 앞에서 이 자리까지 가는 경유점 (자리 자체는 빼고)
     std::vector<glm::vec3> exitPath;     // 이 자리에서 입구까지 나가는 경유점 (입구 자체는 빼고). 비면 approachPath를 거꾸로 쓴다
     Customer* customer = nullptr;        // 앉은(또는 가는 중인) 손님
+    glm::vec3 tablePoint{ 0.0f };        // 손님 앞 테이블 윗면 한 점(월드). 서빙한 트레이 가운데를 여기 놓는다
 };

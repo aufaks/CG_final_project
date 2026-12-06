@@ -63,7 +63,8 @@ public:
         float nearest = visibleDistance;
         const auto canTarget = [&player](const InteractableObject& object) {
             return !object.IsDestroyed() && &object != player.heldObject &&
-                (!player.heldObject || object.GetSupport() != player.heldObject) && object.CanFocus(player);
+                (!player.heldObject || object.GetSupport() != player.heldObject) && !object.IsHandedOver() &&
+                !(object.GetSupport() && object.GetSupport()->IsHandedOver()) && object.CanFocus(player);
         };
         for (const auto& object : objects) {
             if (!canTarget(*object)) continue;

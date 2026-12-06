@@ -12,7 +12,9 @@ public:
     struct Hooks {
         std::function<const Recipe*()> waitingOrder; // 이 자리에서 음식을 기다리는 손님의 주문. 없으면 nullptr
         std::function<Collider()> bounds;            // 조준 범위 (앉은 손님 몸)
-        std::function<void(ServeResult)> serve;      // 손님이 음식을 받아 먹기 시작한다 (Perfect면 팁도 준다)
+        // 손님이 음식을 받아 먹기 시작한다 (Perfect면 팁도 준다). 트레이를 테이블에 내려놓았으면 true,
+        // false면 트레이를 바로 없앤다
+        std::function<bool(ServeResult, TrayPickup&)> serve;
         std::function<void(ServeResult)> feedback;   // 판정 결과 안내 (효과음)
         std::function<TrayExtras(const TrayPickup&)> trayExtras; // 트레이 위 콜라·튀김·이쁜이 색. 없으면 아무것도 없는 것으로 본다
     };
@@ -37,8 +39,9 @@ public:
                                              plate && plate->IsBunBase(), extras, *recipe);
         if (hooks.feedback) hooks.feedback(result);
         if (!IsServed(result)) return true; // 틀리면 트레이를 계속 든다
-        if (hooks.serve) hooks.serve(result);
-        tray->Discard(); // 손님이 트레이째 받는다 (접시·컵·봉지도 함께 사라진다)
+        // 손님이 트레이째 받아 테이블에 둔다. 내려놓지 못했으면 접시·컵·봉지와 함께 없앤다
+        const bool onTable = hooks.serve && hooks.serve(result, *tray);
+        if (!onTable) tray->Discard();
         player.heldObject = nullptr;
         return true;
     }

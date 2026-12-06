@@ -12,6 +12,8 @@ public:
     virtual const InteractableObject* GetSupport() const { return nullptr; }
     virtual bool CanPickUp() const { return false; }
     virtual bool CanFocus(const Player&) const { return true; }
+    // 손님에게 건넨 물건 (테이블 위 트레이). 이 물건과 그 위에 올린 것은 조준하지 않는다
+    virtual bool IsHandedOver() const { return false; }
     virtual bool IntersectsPickingRay(const glm::vec3& origin, const glm::vec3& direction,
                                       float distance, float& hit) const {
         return GetWorldCollider().IntersectsRay(origin, direction, distance, hit);

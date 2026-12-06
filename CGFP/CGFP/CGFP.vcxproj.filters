@@ -54,9 +54,6 @@
     <ClCompile Include="Scene\TitleScene.cpp">
       <Filter>씬</Filter>
     </ClCompile>
-    <ClCompile Include="Scene\CutsceneScene.cpp">
-      <Filter>씬</Filter>
-    </ClCompile>
     <ClCompile Include="Scene\EndingScene.cpp">
       <Filter>씬</Filter>
     </ClCompile>
@@ -142,9 +139,6 @@
     </ClInclude>
     <ClInclude Include="Core\SoundManager.h">
       <Filter>코어</Filter>
-    </ClInclude>
-    <ClInclude Include="Scene\CutsceneScene.h">
-      <Filter>씬</Filter>
     </ClInclude>
     <ClInclude Include="Scene\EndingScene.h">
       <Filter>씬</Filter>
@@ -309,9 +303,6 @@
       <Filter>주문·진행</Filter>
     </ClInclude>
     <ClInclude Include="Event\Cutscene.h">
-      <Filter>연출</Filter>
-    </ClInclude>
-    <ClInclude Include="Event\SpecialEvent.h">
       <Filter>연출</Filter>
     </ClInclude>
   </ItemGroup>

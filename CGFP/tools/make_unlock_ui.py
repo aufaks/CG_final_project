@@ -49,7 +49,7 @@ def panel():
     big.alpha_composite(overlay)
     img = big.resize((W, H), Image.LANCZOS)
     img.alpha_composite(text_layer((W, 90), '메뉴 해금', 54, WHITE, OUTLINE, 7, dy=2))
-    img.alpha_composite(text_layer((80, 48), '보유', 24, BROWN_TEXT), (692, 22))
+    img.alpha_composite(text_layer((80, 48), '보유', 24, BROWN_TEXT, shadow=False), (692, 22))  # 작은 글씨는 그림자가 획에 붙어 잘려 보인다
     return img
 
 

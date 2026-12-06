@@ -43,8 +43,8 @@ def recolor_outline(img, color):
     return img
 
 
-def text_layer(size, text, font_size, fill, outline=None, outline_width=0, dy=0):
-    """판 가운데에 글자를 그린 투명 레이어 (테두리·아래 그림자 포함)"""
+def text_layer(size, text, font_size, fill, outline=None, outline_width=0, dy=0, shadow=True):
+    """판 가운데에 글자를 그린 투명 레이어 (테두리·아래 그림자 포함, 작은 글씨는 shadow=False로 그림자를 뺀다)"""
     W, H = size
     layer = Image.new('RGBA', (W * SS, H * SS), (0, 0, 0, 0))
     font = ImageFont.truetype(FONT, font_size * SS)
@@ -56,7 +56,8 @@ def text_layer(size, text, font_size, fill, outline=None, outline_width=0, dy=0)
         d.text((x, y + 4 * SS), text, font=font, fill=outline, stroke_width=outline_width * SS, stroke_fill=outline)
         d.text((x, y), text, font=font, fill=fill, stroke_width=outline_width * SS, stroke_fill=outline)
     else:
-        d.text((x, y + 3 * SS), text, font=font, fill=(0, 0, 0, 60))
+        if shadow:
+            d.text((x, y + 3 * SS), text, font=font, fill=(0, 0, 0, 60))
         d.text((x, y), text, font=font, fill=fill)
     return layer.resize(size, Image.LANCZOS)
 
