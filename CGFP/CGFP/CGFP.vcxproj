@@ -193,6 +193,7 @@
     <ClInclude Include="Scene\EndingScene.h" />
     <ClInclude Include="Scene\PlayScene.h" />
     <ClInclude Include="Scene\PauseMenu.h" />
+    <ClInclude Include="Scene\UnlockMenu.h" />
     <ClInclude Include="Scene\KrustyKrabLayout.h" />
     <ClInclude Include="Scene\Scene.h" />
     <ClInclude Include="Scene\SceneManager.h" />
@@ -206,6 +207,7 @@
     <ClInclude Include="Render\UI.h" />
     <ClInclude Include="Render\Button.h" />
     <ClInclude Include="Render\Model.h" />
+    <ClInclude Include="Render\MenuIconView.h" />
     <ClInclude Include="Character\Camera.h" />
     <ClInclude Include="Character\Customer.h" />
     <ClInclude Include="Character\Animator.h" />

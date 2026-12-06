@@ -155,6 +155,9 @@
     <ClInclude Include="Scene\PauseMenu.h">
       <Filter>씬</Filter>
     </ClInclude>
+    <ClInclude Include="Scene\UnlockMenu.h">
+      <Filter>씬</Filter>
+    </ClInclude>
     <ClInclude Include="Scene\KrustyKrabLayout.h">
       <Filter>씬</Filter>
     </ClInclude>
@@ -192,6 +195,9 @@
       <Filter>렌더링</Filter>
     </ClInclude>
     <ClInclude Include="Render\Model.h">
+      <Filter>렌더링</Filter>
+    </ClInclude>
+    <ClInclude Include="Render\MenuIconView.h">
       <Filter>렌더링</Filter>
     </ClInclude>
     <ClInclude Include="Character\Camera.h">

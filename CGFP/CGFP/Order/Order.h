@@ -22,4 +22,5 @@ struct Order {
     // 주문 자체는 손님이 나갈 때 지운다 (징징이가 아직 영수증을 들고 있을 수 있어서)
     bool served = false;
     float waitTime = 0.0f; // 주문을 마친 뒤 음식을 받기까지 기다린 시간 (OrderManager::Update가 늘린다)
+    float timeLimit = 120.0f; // 기다려 주는 시간. 주문이 복잡할수록 길다 (OrderWaitSeconds)
 };

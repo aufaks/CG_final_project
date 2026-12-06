@@ -14,6 +14,12 @@ public:
         balance += amount;
         return true;
     }
+    // 잔액이 모자라면 아무것도 빼지 않고 false
+    bool Spend(std::int64_t amount) {
+        if (amount <= 0 || amount > balance) return false;
+        balance -= amount;
+        return true;
+    }
 
     static std::string FormatAmount(std::int64_t balance) {
         std::string amount = std::to_string(balance);

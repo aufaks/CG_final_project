@@ -45,6 +45,9 @@ private:
     size_t gate = 0;
     bool open = false;
     float progress = 0.0f; // 0 닫힘 → 1 다 열림
+    float direction = 1.0f; // 1이면 openDegrees 쪽, -1이면 반대쪽으로 연다 (플레이어 반대편으로 밀어 연다)
+
+    glm::mat4 MatrixAt(float degrees) const;
 
     void UpdateGate(); // 문짝이 돈 만큼 막는 범위를 옮긴다
 };

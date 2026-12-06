@@ -4,7 +4,11 @@
 
 namespace {
 const char* kIdleClip = "Idle";
+const char* kSitIdleClip = "SitIdle";
+const char* kCountMoneyClip = "CountMoney";
 constexpr float kClipFade = 0.25f;
+constexpr float kCountMoneyMinInterval = 7.0f;  // 앉은 대기에서 돈 세기 사이 간격 (초)
+constexpr float kCountMoneyMaxInterval = 10.0f;
 } // namespace
 
 Krabs::Krabs() = default;
@@ -40,6 +44,7 @@ void Krabs::Place(const glm::vec3& feetPosition, float yawDegrees) {
 }
 
 void Krabs::Play(const std::string& clip, bool loop) {
+    state = State::Scripted;
     if (!skinned) return;
     if (!skinned->FindClip(clip)) {
         animator.Play(kIdleClip, true, kClipFade);
@@ -48,8 +53,33 @@ void Krabs::Play(const std::string& clip, bool loop) {
     animator.Play(clip, loop, kClipFade);
 }
 
+void Krabs::StartSeatedIdle() {
+    EnterSeatedIdle();
+}
+
+void Krabs::EnterSeatedIdle() {
+    state = State::SeatedIdle;
+    std::uniform_real_distribution<float> interval(kCountMoneyMinInterval, kCountMoneyMaxInterval);
+    countMoneyTimer = interval(random);
+    if (skinned) animator.Play(kSitIdleClip, true, kClipFade);
+}
+
 void Krabs::Update(float deltaTime) {
     if (!skinned) return;
+    switch (state) {
+    case State::Scripted:
+        break;
+    case State::SeatedIdle:
+        countMoneyTimer -= deltaTime;
+        if (countMoneyTimer <= 0.0f) {
+            if (animator.Play(kCountMoneyClip, false, kClipFade, true)) state = State::CountingMoney;
+            else EnterSeatedIdle(); // 클립이 없는 옛 모델이면 계속 앉아 있는다
+        }
+        break;
+    case State::CountingMoney:
+        if (animator.IsFinished()) EnterSeatedIdle();
+        break;
+    }
     animator.Update(deltaTime);
 }
 

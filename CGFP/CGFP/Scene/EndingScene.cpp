@@ -9,7 +9,7 @@
 #include <memory>
 
 EndingScene::EndingScene(int day, std::int64_t sales, std::int64_t quota, Wallet wallet, int saveSlot)
-    : day(day), sales(sales), quota(quota), wallet(wallet), saveSlot(saveSlot), passed(sales > quota) {}
+    : day(day), sales(sales), quota(quota), wallet(wallet), saveSlot(saveSlot), passed(sales >= quota) {}
 
 bool EndingScene::CanAdvance() const {
     return passed && day < DayManager::kLastDay;

@@ -77,7 +77,7 @@ inline const glm::vec3 kPrettyBurgerMakerPosition(-2565.85f, kFloorY, 2603.40f);
 inline const glm::vec3 kDrinkShelfPosition(-2595.55f, kFloorY, 2612.7f);
 inline const glm::vec3 kSodaDispenserPosition(-2595.55f, kFloorY, 2618.4f);
 // 주방 가운데 길쭉한 조리대. 긴 쪽이 X(사장실 문 쪽)를 향한다. 모델 원점은 바닥 가운데
-inline const glm::vec3 kPrepTablePosition(-2572.0f, kFloorY, 2615.2f);
+inline const glm::vec3 kPrepTablePosition(-2573.0f, kFloorY, 2615.2f); // 길이 16: x -2581.1 ~ -2564.9 (소스 선반과 3칸 띄운다)
 inline const glm::vec3 kTrashBinPosition(-2595.25f, kFloorY, 2603.2f);
 inline const glm::vec3 kTrayStackPosition(-2591.13f,-121.72f,2627.5f);
 inline const glm::vec3 kPlateStackPosition(-2593.87f,-121.72f,2627.5f);
@@ -125,6 +125,16 @@ inline constexpr CollisionRect kOfficeCollisionRects[] = {
     {-2535.0f,2601.2f,-2534.3f,2630.0f},
     {-2557.2f,2629.7f,-2534.3f,2630.1f}
 };
+// 사장실 보물상자 책상과 그 뒤 의자. 의자 가운데(x, z)와 앉는 면 높이(y). 집게사장이 늘 여기 앉아 있다
+inline const glm::vec3 kKrabsSeatInObj(-2546.47f, -122.86f, 2625.6f);
+inline constexpr float kKrabsSeatYaw = 180.0f; // 책상 너머 -Z(사장실 앞쪽 벽)를 본다 (Object 규칙: 0이면 +Z)
+// 책상(보물상자)과 의자·앉은 집게사장 자리. 지나가지 못하게 막는다
+inline constexpr CollisionRect kOfficeDeskCollisionRects[] = {
+    {-2551.0f,2617.9f,-2541.4f,2623.5f},
+    {-2549.2f,2623.5f,-2543.8f,2628.4f}
+};
+// 퇴근 정산 컷신에서 스폰지밥이 서는 자리 (책상 앞, 집게사장을 본다)
+inline const glm::vec2 kPaydaySpongeInObj(-2546.5f, 2614.6f);
 
 struct SeatInObj { glm::vec2 seat; std::vector<glm::vec2> path; };
 struct TableInObj { glm::vec2 table; SeatInObj seats[2]; };

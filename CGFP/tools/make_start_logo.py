@@ -11,7 +11,7 @@ import os
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from make_title_logo import ORANGE, YELLOW, dilate, paint, sponge_holes, text_mask
+from make_title_logo import ORANGE, YELLOW, dilate, paint, text_mask
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'CGFP', 'ui', 'start_logo.png')
@@ -45,8 +45,7 @@ def main():
             d.ellipse([x - 11, y - 11, x + 11, y + 11], fill=255)
     paint(canvas, burst, YELLOW, 8, 6, gloss=0.5, ambient=0.85)
 
-    paint(canvas, word1, YELLOW, 18, 16, gloss=0.85, ambient=0.85, depth=12,
-          holes=sponge_holes(word1, 11, 8, 15, 8), hole_color=(236, 168, 30))
+    paint(canvas, word1, YELLOW, 18, 16, gloss=0.85, ambient=0.85, depth=12)
     paint(canvas, word2, ORANGE, 18, 16, gloss=0.85, ambient=0.85, depth=12)
 
     canvas = canvas.crop(canvas.getbbox())

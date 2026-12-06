@@ -8,12 +8,14 @@ void InputManager::Init(GLFWwindow* w) {
     glfwSetKeyCallback(w, KeyCallback);
     glfwSetMouseButtonCallback(w, MouseButtonCallback);
     glfwSetCursorPosCallback(w, CursorPosCallback);
+    glfwSetScrollCallback(w, ScrollCallback);
 }
 
 void InputManager::EndFrame() {
     std::fill(std::begin(keysPressed), std::end(keysPressed), false);
     std::fill(std::begin(buttonsPressed), std::end(buttonsPressed), false);
     mouseDelta = glm::vec2(0.0f);
+    scrollDelta = 0.0f;
 }
 
 bool InputManager::GetKey(int key) { return key >= 0 && key < kKeyCount && keys[key]; }
@@ -21,6 +23,7 @@ bool InputManager::GetKeyDown(int key) { return key >= 0 && key < kKeyCount && k
 bool InputManager::GetMouseButton(int button) { return button >= 0 && button < kButtonCount && buttons[button]; }
 bool InputManager::GetMouseButtonDown(int button) { return button >= 0 && button < kButtonCount && buttonsPressed[button]; }
 glm::vec2 InputManager::GetMouseDelta() { return mouseDelta; }
+float InputManager::GetScrollDelta() { return scrollDelta; }
 
 glm::vec2 InputManager::GetMousePosition() {
     if (!window) return glm::vec2(0.0f);
@@ -72,4 +75,9 @@ void InputManager::CursorPosCallback(GLFWwindow*, double x, double y) {
     }
     mouseDelta += glm::vec2(static_cast<float>(x - lastMouse.x), static_cast<float>(y - lastMouse.y));
     lastMouse = { x, y };
+}
+
+// 세로 휠과 가로 휠(터치패드 옆 밀기)을 한 값으로 모은다. 아래로 굴리거나 오른쪽으로 밀면 −
+void InputManager::ScrollCallback(GLFWwindow*, double x, double y) {
+    scrollDelta += static_cast<float>(y - x);
 }

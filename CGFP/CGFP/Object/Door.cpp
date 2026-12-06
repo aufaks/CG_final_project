@@ -1,4 +1,5 @@
 #include "Object/Door.h"
+#include "Character/Player.h"
 #include "Core/SoundManager.h"
 #include "Object/CollisionWorld.h"
 #include "Render/Model.h"
@@ -37,9 +38,18 @@ void Door::UpdateGate() {
     world->SetGateOpen(gate, false);
 }
 
-void Door::OnInteract(Player&) {
+void Door::OnInteract(Player& player) {
+    if (!open && progress <= 0.0f && model) {
+        // 다 닫힌 문을 열 때: 문짝이 플레이어 쪽으로 오면 반대로 돌려 바깥에서든 안에서든 밀어서 연다
+        const glm::vec3 center = (model->GetBoundsMin() + model->GetBoundsMax()) * 0.5f;
+        const glm::vec3 closed(MatrixAt(0.0f) * glm::vec4(center, 1.0f));
+        const glm::vec3 opened(MatrixAt(swing.openDegrees) * glm::vec4(center, 1.0f));
+        glm::vec3 sweep = opened - closed, toPlayer = player.camera.position - closed;
+        sweep.y = toPlayer.y = 0.0f;
+        direction = glm::dot(sweep, toPlayer) > 0.0f ? -1.0f : 1.0f;
+    }
     SetOpen(!open);
-    SoundManager::PlaySFX("door", 0.7f, 0.05f);
+    SoundManager::PlaySFX(open ? "door_open" : "door_close", 0.8f, 0.05f); // 나무문 끼익 / 탁 (Kenney RPG Audio)
 }
 
 void Door::SetOpen(bool value) {
@@ -56,11 +66,13 @@ void Door::Update(float deltaTime) {
 
 float Door::GetAngle() const {
     const float eased = progress * progress * (3.0f - 2.0f * progress); // 처음과 끝을 부드럽게
-    return swing.openDegrees * eased;
+    return swing.openDegrees * direction * eased;
 }
 
-glm::mat4 Door::GetMatrix() const {
+glm::mat4 Door::GetMatrix() const { return MatrixAt(GetAngle()); }
+
+glm::mat4 Door::MatrixAt(float degrees) const {
     return swing.base * glm::translate(glm::mat4(1.0f), swing.hinge) *
-           glm::rotate(glm::mat4(1.0f), glm::radians(GetAngle()), glm::vec3(0.0f, 1.0f, 0.0f)) *
+           glm::rotate(glm::mat4(1.0f), glm::radians(degrees), glm::vec3(0.0f, 1.0f, 0.0f)) *
            glm::translate(glm::mat4(1.0f), -swing.hinge);
 }

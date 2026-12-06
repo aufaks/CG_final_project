@@ -106,6 +106,38 @@ int main() {
         raw.AddIngredient(IngredientType::Patty, CookState::Raw);
         raw.AddIngredient(IngredientType::Top_Bun);
         assert(JudgeServing(&raw, false, kRecipe) == ServeResult::WrongBurger);
+
+        // 함께 시킨 것: 버거가 맞아야 그다음 이쁜이 색 → 콜라 → 튀김을 본다. 안 시킨 걸 더 올린 건 괜찮다
+        Recipe full = kRecipe;
+        full.pretty = true;
+        full.cola = true;
+        full.side = SideOrder::CoralFries;
+        TrayExtras extras;
+        assert(JudgeTray(&mixed, false, extras, full) == ServeResult::NotPretty);
+        assert(JudgeTray(&raw, false, extras, full) == ServeResult::WrongBurger); // 버거가 먼저
+        extras.pretty = true;
+        assert(JudgeTray(&mixed, false, extras, full) == ServeResult::MissingDrink);
+        extras.cola = true;
+        assert(JudgeTray(&mixed, false, extras, full) == ServeResult::WrongSide);
+        extras.side = SideOrder::Fries; // 다른 튀김
+        extras.sideCooked = true;
+        assert(JudgeTray(&mixed, false, extras, full) == ServeResult::WrongSide);
+        extras.side = SideOrder::CoralFries;
+        extras.sideCooked = false; // 덜 익었거나 탔다
+        assert(JudgeTray(&mixed, false, extras, full) == ServeResult::WrongSide);
+        extras.sideCooked = true;
+        assert(JudgeTray(&mixed, false, extras, full) == ServeResult::Served);
+        assert(JudgeTray(&saucy, false, extras, full) == ServeResult::Perfect);
+        assert(JudgeTray(&saucy, false, extras, kRecipe) == ServeResult::Perfect); // 더 올린 건 상관없다
+
+        // 값과 기다리는 시간: 함께 시킨 게 많고 속재료가 많을수록 오른다
+        assert(RecipePrice(full) == RecipePrice(kRecipe) + kPrettyPrice + kColaPrice + kCoralFriesPrice);
+        // kRecipe: 속재료 2개(패티·치즈) + 소스 1번
+        assert(OrderWaitSeconds(kRecipe) == kWaitBaseSeconds + 2 * kWaitPerFillingSeconds + kWaitPerSauceSeconds);
+        assert(OrderWaitSeconds(full) == OrderWaitSeconds(kRecipe) + kWaitPrettySeconds + kWaitColaSeconds + kWaitSideSeconds);
+        Recipe bigger = kRecipe;
+        bigger.ingredients.insert(bigger.ingredients.begin() + 1, IngredientType::Lettuce);
+        assert(OrderWaitSeconds(bigger) > OrderWaitSeconds(kRecipe));
     }
 
     // 값: 재료 값의 합(패티가 가장 비싸다), 순서까지 맞으면 30% 팁(올림)

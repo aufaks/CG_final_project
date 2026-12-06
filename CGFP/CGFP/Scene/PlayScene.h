@@ -15,10 +15,12 @@
 #include "Order/OrderManager.h"
 #include "Order/OrderBurgerView.h"
 #include "Order/Serving.h"
+#include "Render/MenuIconView.h"
 #include "Render/Model.h"
 #include "Render/UI.h"
 #include "Scene/Scene.h"
 #include "Scene/PauseMenu.h"
+#include "Scene/UnlockMenu.h"
 
 #include <array>
 #include <memory>
@@ -53,10 +55,19 @@ private:
     void CheckCustomerPaths(const CustomerLayout& layout, const std::vector<Seat>& seats) const;
     void SetupIngredientBoxes();
     void SetupTrayStack();
-    void SetupCupStack();
     void SetupDrinkShelf();
     void SetupPrepTable();
     void SetupCoralFryer();
+    // 메뉴 해금: 해금했는데 아직 맵에 없는 조리 기구·재료를 놓는다 (맵을 읽을 때, 해금 창에서 산 직후)
+    void ApplyUnlocks();
+    void SetupFrySupplies(IngredientType type); // 튀김 재료 상자 + 봉투·상자 더미
+    void SetupPrettyBurgerMaker();
+    void SetupColaStation(); // 콜라 기계 + 음료 선반 (컵·뚜껑·빨대)
+    void AddCrateCollision(const glm::vec3& objPosition); // 바닥에 놓인 재료 상자 크기의 충돌
+    void OpenUnlockMenu();
+    void CloseUnlockMenu();
+    void BuyUnlock(int index);
+    void SyncOrderMenu(); // 해금한 메뉴를 손님 주문에 알려 준다
     void SetupPlateStack();
     void SetupCollisions();
     void LoadMapDoors(); // SetupCollisions 뒤에 부른다 (막는 문의 충돌을 더한다)
@@ -89,6 +100,33 @@ private:
     void EndIntro();
     void DrawIntroOverlay(int width, int height);
     void DrawStartBanner(int width, int height);
+    // 집게사장은 영업 중 내내 사장실 책상 뒤 의자에 앉아 있다 (오프닝 컷신에서만 걸어 나온다)
+    void SeatKrabs();
+    // 퇴근 정산: 영업 시간이 끝나면 사장실에서 집게사장에게 E로 오늘 번 돈을 낸다
+    // → 책상 앞 컷신(매출 보고, 할당량 달성이면 기뻐하고 못 채우면 호통) → 정산 화면
+    std::int64_t TodaySales() const;
+    void SetupPayday();
+    void UpdatePaydayActors(float step, float realDelta);
+    void EndPayday();
+    void DrawPaydayHint(int width, int height);
+    enum class CutsceneKind { Opening, Payday };
+    CutsceneKind cutsceneKind = CutsceneKind::Opening; // intro(Cutscene)·대사 상자를 두 컷신이 같이 쓴다
+    bool shiftOver = false;         // 영업 시간이 끝났다 (집게사장에게 돈을 낼 때까지 정산 화면으로 안 넘어간다)
+    std::int64_t paydaySales = 0;   // 정산 컷신을 시작할 때 센 오늘 매출
+    bool paydayPassed = false;      // 할당량을 채웠다
+    bool paydayCoinsPlayed = false, paydayVerdictPlayed = false;
+    glm::vec3 paydaySpongeFeet{ 0.0f };
+    Texture paydayHintText;
+    // 정산 점검용 캡처: CGFP_CAPTURE=<폴더>와 CGFP_CAPTURE_PAYDAY=pass|fail을 주면 사장실의 집게사장 →
+    // 영업 끝 안내 → 정산 컷신을 찍고 종료한다
+    bool paydayCapture = false;
+    bool paydayCaptureFail = false;
+    bool krabsCapture = false;          // CGFP_CAPTURE_KRABS: 사장실 집게사장의 앉은 대기·돈 세기를 찍고 시각을 적는다
+    float krabsCaptureClock = 0.0f;
+    bool krabsCaptureCounting = false;
+    float krabsCaptureCountStart = 0.0f;
+    int krabsCaptureCounts = 0;
+    void ShowBanner(bool dayStart); // true: "N일차 시작!", false: "영업 시작!"
     Cutscene intro;
     Camera introCamera;
     bool introActive = false;
@@ -99,12 +137,15 @@ private:
     const Cutscene::Line* introShownLine = nullptr; // 지금 글자 텍스처로 만들어 둔 대사
     Texture introSpeakerText, introLineText, introHintText, introNextText;
     std::vector<float> introLineEdges; // 대사 글자마다 오른쪽 끝 (텍스처 u). 한 글자씩 보여 줄 때 쓴다
-    float startBannerTime = -1.0f; // 컷신이 끝난 뒤 "영업 시작!"을 띄운 시간 (음수면 안 띄움)
+    float startBannerTime = -1.0f; // 글자 그림을 띄운 뒤 지난 시간 (음수면 안 띄움)
+    bool startBannerDay = false;   // 지금 띄운 게 "N일차 시작!"인가 ("영업 시작!"이 아니라)
+    bool wasShopOpen = false;      // 간판을 뒤집어 영업을 시작한 순간을 알아채려고
     // 컷신 점검용 캡처: CGFP_CAPTURE=<폴더>와 CGFP_CAPTURE_CUTSCENE=1을 같이 주면 컷신을 고정 30fps로 돌리며
     // 정해 둔 시각마다 <폴더>/cutscene_NN.ppm으로 저장하고 종료한다
     bool cutsceneCapture = false;
     bool kitchenCapture = false; // CGFP_CAPTURE_KITCHEN: 주방 배치를 1인칭으로 몇 장 찍는다
     bool captureInteract = false; // 캡처 중에도 조준·외곽선을 켠다 (orders_serve 장면)
+    bool unlockCapture = false;  // CGFP_CAPTURE_UNLOCK: 잠긴 주방 → 해금 창 → 산 뒤 주방을 찍는다
     bool ordersCapture = false;  // CGFP_CAPTURE_ORDERS: 손님 주문이 쌓일 때까지 기다리며 홀을 몇 장 찍는다
     size_t cutsceneCaptureIndex = 0;
     float cutsceneCaptureClock = 0.0f;
@@ -147,7 +188,16 @@ private:
     CustomerManager customerManager;
     UI ui;
     OrderBurgerView orderBurgerView; // 주문 버거를 재료 모델로 그린다 (주문표·손님 머리 위)
+    MenuIconView menuIcons;          // 콜라·튀김·이쁜이 기계를 모델로 그린 아이콘 (주문표·해금 창)
     PauseMenu pauseMenu;
+    UnlockMenu unlockMenu;
+    bool unlockOpen = false;
+    bool cursorCapturedBeforeUnlock = true;
+    UnlockFlags unlocks{};                 // 해금한 메뉴 (MenuUnlock 순서). Enter가 세이브에서 읽는다
+    UnlockFlags unlocksPlaced{};           // 그중 맵에 이미 놓은 것
+    bool fryerPlaced = false;              // 튀김기 기름칸·바구니·밸브 (해금과 상관없이 늘 놓는다)
+    std::int64_t spentToday = 0;           // 오늘 해금에 쓴 돈 (오늘 매출 계산에서 빼지 않는다)
+    std::int64_t bonusToday = 0;           // 오늘 ] 키로 받은 돈 (오늘 매출로 치지 않는다)
     InteractionSystem interactions;
     PickupObject* spatulaPickup = nullptr; // interactables가 소유하는 동안에만 유효
     std::optional<IngredientType> pendingIngredient;

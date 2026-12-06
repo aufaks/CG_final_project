@@ -14,6 +14,7 @@ public:
         std::function<Collider()> bounds;            // 조준 범위 (앉은 손님 몸)
         std::function<void(ServeResult)> serve;      // 손님이 음식을 받아 먹기 시작한다 (Perfect면 팁도 준다)
         std::function<void(ServeResult)> feedback;   // 판정 결과 안내 (효과음)
+        std::function<TrayExtras(const TrayPickup&)> trayExtras; // 트레이 위 콜라·튀김·이쁜이 색. 없으면 아무것도 없는 것으로 본다
     };
 
     explicit ServeTarget(Hooks hooks, int seat = -1) : hooks(std::move(hooks)), seat(seat) {}
@@ -31,8 +32,9 @@ public:
         const Recipe* recipe = WaitingOrder();
         if (!tray || !recipe) return false;
         const auto* plate = dynamic_cast<const PlatePickup*>(tray->GetPlate());
-        const ServeResult result = JudgeServing(plate ? &plate->GetBurgerData() : nullptr,
-                                                plate && plate->IsBunBase(), *recipe);
+        const TrayExtras extras = hooks.trayExtras ? hooks.trayExtras(*tray) : TrayExtras{};
+        const ServeResult result = JudgeTray(plate ? &plate->GetBurgerData() : nullptr,
+                                             plate && plate->IsBunBase(), extras, *recipe);
         if (hooks.feedback) hooks.feedback(result);
         if (!IsServed(result)) return true; // 틀리면 트레이를 계속 든다
         if (hooks.serve) hooks.serve(result);

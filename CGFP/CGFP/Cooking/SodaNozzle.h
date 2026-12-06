@@ -17,7 +17,9 @@ public:
     }
     bool ReceiveItem(Player&, PickupObject& item) override {
         auto* cup = dynamic_cast<CupPickup*>(&item);
-        return cup && cup->FillWithCola(cola);
+        if (!cup || !cup->FillWithCola(cola)) return false;
+        SoundManager::PlaySFX("pour", 0.8f, 0.05f);
+        return true;
     }
 
 private:

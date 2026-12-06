@@ -12,7 +12,8 @@ public:
     static constexpr double kShiftSeconds = 6 * 60;
 
     bool IsOpen() const { return open; }
-    bool IsFinished() const { return elapsedSeconds >= kShiftSeconds; }
+    // 마감 시각이 됐거나 표지판을 뒤집어 일찍 닫았다. 한 번 끝나면 그날은 다시 열 수 없다
+    bool IsFinished() const { return closedEarly || elapsedSeconds >= kShiftSeconds; }
 
     bool IsClosingSoon() const {
         constexpr int warningMinute = 19 * 60;
@@ -22,6 +23,12 @@ public:
     bool CanOpen() const { return !open && !IsFinished(); }
     void Open() {
         if (CanOpen()) open = true;
+    }
+    // 영업 중에 표지판을 다시 뒤집어 일찍 마감한다 (시계는 그 시각에 멈춘다)
+    void Close() {
+        if (!open) return;
+        open = false;
+        closedEarly = true;
     }
 
     void Update(double deltaSeconds) {
@@ -65,4 +72,5 @@ private:
 
     double elapsedSeconds = 0.0;
     bool open = false;
+    bool closedEarly = false;
 };

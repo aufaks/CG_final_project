@@ -1,6 +1,7 @@
 #pragma once
 #include "Core/GL.h"
 #include "Order/Order.h"
+#include "Order/Serving.h"
 #include "Core/SoundManager.h"
 
 #include <algorithm>
@@ -20,8 +21,10 @@ public:
     }
 
     // 남은 대기 시간(초)과 비율(1 → 0)
-    float GetTimeLeft(const Order& order) const { return std::max(0.0f, timeLimit - order.waitTime); }
-    float GetTimeLeftRatio(const Order& order) const { return timeLimit > 0.0f ? GetTimeLeft(order) / timeLimit : 0.0f; }
+    float GetTimeLeft(const Order& order) const { return std::max(0.0f, order.timeLimit - order.waitTime); }
+    float GetTimeLeftRatio(const Order& order) const {
+        return order.timeLimit > 0.0f ? GetTimeLeft(order) / order.timeLimit : 0.0f;
+    }
 
     // 남은 시간에 따른 카운트 색: 20초 넘게 남으면 초록, 20초부터 노랑에서 시작해 10초에 빨강이 되고 그 뒤로 빨강.
     // 초록 → 노랑은 1초 동안 섞어서 갑자기 바뀌지 않게 한다
@@ -35,13 +38,18 @@ public:
     static constexpr float kYellowAt = 20.0f; // 이만큼 남으면 노랑
     static constexpr float kRedAt = 10.0f;    // 이만큼 남으면 빨강
 
-    float timeLimit = 120.0f; // 주문 뒤 음식을 기다리는 제한 시간 (임시)
+    // 해금한 메뉴를 주문에 붙일 확률
+    static constexpr float kPrettyChance = 0.35f;
+    static constexpr float kColaChance = 0.5f;
+    static constexpr float kSideChance = 0.5f;
 
     Order* CreateOrder(Customer* customer) {
         auto order = std::make_unique<Order>();
         order->id = nextId++;
         order->customer = customer;
         order->recipe = MakeRandomBurger();
+        AddExtras(order->recipe);
+        order->timeLimit = OrderWaitSeconds(order->recipe); // 만들 게 많을수록 오래 기다린다
         orders.push_back(std::move(order));
         return orders.back().get();
     }
@@ -127,6 +135,19 @@ public:
         return recipe;
     }
 
+    // 해금한 메뉴 중에서 이쁜이 버거·콜라·튀김을 확률로 붙인다
+    void AddExtras(Recipe& recipe) {
+        std::uniform_real_distribution<float> roll(0.0f, 1.0f);
+        if (menu.prettyBurger && roll(random) < kPrettyChance) recipe.pretty = true;
+        if (menu.cola && roll(random) < kColaChance) recipe.cola = true;
+        std::vector<SideOrder> sides;
+        if (menu.fries) sides.push_back(SideOrder::Fries);
+        if (menu.coralFries) sides.push_back(SideOrder::CoralFries);
+        if (!sides.empty() && roll(random) < kSideChance)
+            recipe.side = sides[std::uniform_int_distribution<size_t>(0, sides.size() - 1)(random)];
+    }
+
+    MenuOptions menu; // 해금한 메뉴 (PlayScene이 채운다)
     int day = 1; // PlayScene이 그날 날짜를 넣는다 (고를 수 있는 재료가 날마다 다르다)
 
     std::vector<std::unique_ptr<Order>> orders;

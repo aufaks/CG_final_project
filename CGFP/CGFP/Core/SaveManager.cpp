@@ -142,6 +142,10 @@ bool Load(int slot, SaveData& out) {
     ReadInt(values, "progress.day", out.day);
     ReadInt(values, "progress.money", out.money);
     ReadBool(values, "progress.intro_seen", out.introSeen);
+    ReadBool(values, "unlocks.cola", out.colaUnlocked);
+    ReadBool(values, "unlocks.fries", out.friesUnlocked);
+    ReadBool(values, "unlocks.coral_fries", out.coralFriesUnlocked);
+    ReadBool(values, "unlocks.pretty_burger", out.prettyBurgerUnlocked);
     ReadString(values, "meta.saved_at", out.savedAt);
     if (out.day < 1) out.day = 1;
     return true;
@@ -160,6 +164,11 @@ bool Save(int slot, SaveData& data) {
          << "day = " << data.day << "\n"
          << "money = " << data.money << "\n"
          << "intro_seen = " << (data.introSeen ? "true" : "false") << "\n\n"
+         << "[unlocks]\n"
+         << "cola = " << (data.colaUnlocked ? "true" : "false") << "\n"
+         << "fries = " << (data.friesUnlocked ? "true" : "false") << "\n"
+         << "coral_fries = " << (data.coralFriesUnlocked ? "true" : "false") << "\n"
+         << "pretty_burger = " << (data.prettyBurgerUnlocked ? "true" : "false") << "\n\n"
          << "[meta]\n"
          << "saved_at = " << Quote(data.savedAt) << "\n";
 

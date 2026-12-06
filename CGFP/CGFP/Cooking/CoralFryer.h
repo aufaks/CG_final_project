@@ -26,8 +26,8 @@ struct CoralBatch {
         const auto state = GetState();
         if (state != CookState::Raw) {
             shaders.SetBool("uUsePrettyBurgerTint", true);
-            const bool potato = ingredient.GetType() == IngredientType::Potato; // 익은 감자는 #D2AB50으로 보이게 (셰이더 밝기 0.964 보정)
-            const glm::vec3 cooked = potato ? glm::vec3(0.855f, 0.696f, 0.326f) : glm::vec3(0.96f, 0.59f, 0.16f);
+            const bool potato = ingredient.GetType() == IngredientType::Potato;
+            const glm::vec3 cooked = potato ? kCookedPotatoTint : kCookedCoralTint;
             const glm::vec3 burnt = potato ? glm::vec3(0.30f, 0.17f, 0.07f) : glm::vec3(0.19f, 0.10f, 0.07f);
             shaders.SetVec3("uPrettyBurgerTint", state == CookState::Cooked ? cooked : burnt);
         }
@@ -41,7 +41,13 @@ public:
     explicit FryBag(std::unique_ptr<Model> model) : PickupObject(std::move(model), glm::mat4(1.0f)) {}
 
     bool CanFill() const { return !coral; } // 트레이에 올리지 않아도 담을 수 있다
-    void Fill(CoralBatch contents) { coral = std::move(contents); }
+    void Fill(CoralBatch contents) {
+        coral = std::move(contents);
+        SoundManager::PlaySFX("plop", 0.7f, 0.1f);
+    }
+    std::optional<IngredientType> GetFryType() const { // 담긴 튀김 종류 (산호·감자). 비었으면 없음
+        return coral ? std::optional<IngredientType>(coral->ingredient.GetType()) : std::nullopt;
+    }
     std::optional<CookState> GetFryState() const {
         return coral ? std::optional<CookState>(coral->GetState()) : std::nullopt;
     }
@@ -94,16 +100,21 @@ private:
 
 class Fryer : public InteractableObject {
 public:
-    Fryer(const Collider& bounds, std::unique_ptr<Model> surface, const glm::mat4& wellMatrix)
-        : bounds(bounds), surface(std::move(surface)), wellMatrix(wellMatrix) {
+    Fryer(const Collider& bounds, std::unique_ptr<Model> surface, const glm::mat4& wellMatrix, const glm::mat4& basketMatrix)
+        : bounds(bounds), surface(std::move(surface)), wellMatrix(wellMatrix), basketMatrix(basketMatrix) {
         UpdateSurfaceColor();
     }
 
     Collider GetWorldCollider() const override { return bounds; }
-    bool HasOil() const { return true; } // 전원 없이 기름은 늘 달궈져 있다
+    bool HasOil() const { return true; }
+    bool IsFrying() const; // 걸린 뜰채에 튀김이 있어 기름에서 끓는 중 // 전원 없이 기름은 늘 달궈져 있다
     const FryerBasket* GetBasket() const { return basket; }
     void Dock(FryerBasket& item) { basket = &item; }
     void Undock(const FryerBasket& item) { if (basket == &item) basket = nullptr; }
+    const glm::mat4& GetBasketMatrix() const { return basketMatrix; } // 뜰채를 걸어 두는 자리
+    // 옆 칸 튀김기. 뜰채는 비어 있는 어느 칸에든 걸 수 있다
+    Fryer* GetPartner() const { return partner; }
+    void SetPartner(Fryer* other) { partner = other; }
     bool CanFocus(const Player& player) const override {
         const auto* held = dynamic_cast<const PickupObject*>(player.heldObject);
         return held && CanReceiveItem(*held);
@@ -124,13 +135,15 @@ private:
     Collider bounds;
     std::unique_ptr<Model> surface;
     glm::mat4 wellMatrix;
+    glm::mat4 basketMatrix;
     FryerBasket* basket = nullptr;
+    Fryer* partner = nullptr;
 };
 
 class FryerBasket : public PickupObject {
 public:
-    FryerBasket(std::unique_ptr<Model> model, const glm::mat4& matrix, Fryer& fryer)
-        : PickupObject(std::move(model), matrix), dockMatrix(matrix), home(&fryer) {
+    FryerBasket(std::unique_ptr<Model> model, Fryer& fryer)
+        : PickupObject(std::move(model), fryer.GetBasketMatrix()), home(&fryer) {
         fryer.Dock(*this);
     }
 
@@ -141,7 +154,11 @@ public:
     void LoadCoral(std::shared_ptr<const Model> model, IngredientType type) {
         coral = CoralBatch{std::move(model), Ingredient(type)};
     }
-    void Cook(float deltaTime) { if (coral) coral->ingredient.AdvanceCooking(deltaTime); }
+    void Cook(float deltaTime) {
+        if (!coral || !coral->ingredient.AdvanceCooking(deltaTime)) return;
+        if (coral->GetState() == CookState::Cooked) SoundManager::PlaySFX("cooked", 0.7f);
+        else if (coral->GetState() == CookState::Burnt) SoundManager::PlaySFX("burnt", 0.7f);
+    }
     // 튀김기에 걸려 기름에 잠겨 있는 동안만 튀김 재료를 돌려준다 (굽기 타이머 표시용)
     const Ingredient* GetFryingIngredient() const;
     // 뜰채에 담긴 튀김 맨 위의 월드 높이 (타이머 바를 그 위에 띄운다)
@@ -171,11 +188,12 @@ public:
         if (home) home->Undock(*this);
         PickupObject::OnInteract(player);
     }
-    void ReturnToFryer() {
-        SetWorldMatrix(dockMatrix);
-        home->Dock(*this);
+    // 비어 있는 튀김기 칸에 건다 (왼쪽 뜰채도 오른쪽 칸에 걸 수 있다)
+    void DockAt(Fryer& fryer) {
+        home = &fryer;
+        SetWorldMatrix(fryer.GetBasketMatrix());
+        fryer.Dock(*this);
     }
-    bool BelongsTo(const Fryer& fryer) const { return home == &fryer; }
     bool CanUseOn(const Player&, const InteractableObject& target) const override {
         const auto* bag = dynamic_cast<const FryBag*>(&target);
         return HasCoral() && bag && bag->CanFill();
@@ -193,7 +211,10 @@ public:
     }
     void Discard() override {
         coral.reset();
-        if (home) ReturnToFryer();
+        // 마지막에 걸었던 칸이 차 있으면 옆 칸에 건다
+        Fryer* target = home && !home->GetBasket() ? home
+            : home && home->GetPartner() && !home->GetPartner()->GetBasket() ? home->GetPartner() : nullptr;
+        if (target) DockAt(*target);
         else PickupObject::Discard();
     }
     void OnObjectRemoving(const InteractableObject* object) override {
@@ -206,8 +227,7 @@ public:
     void UpdateHeld(const Player& player) override { UpdateHeldFlatItem(player); }
 
 private:
-    glm::mat4 dockMatrix;
-    Fryer* home;
+    Fryer* home; // 마지막에 걸었던 튀김기 칸
     std::optional<CoralBatch> coral;
 };
 
@@ -219,12 +239,15 @@ inline bool FryBag::CanFocus(const Player& player) const {
 inline bool Fryer::CanReceiveItem(const PickupObject& item) const {
     if (dynamic_cast<const CoralPickup*>(&item)) return basket && !basket->HasCoral();
     const auto* returning = dynamic_cast<const FryerBasket*>(&item);
-    return !basket && returning && returning->BelongsTo(*this);
+    return !basket && returning;
 }
 inline bool Fryer::ReceiveItem(Player& player, PickupObject& item) {
     if (!CanReceiveItem(item)) return false;
-    if (auto* returning = dynamic_cast<FryerBasket*>(&item)) returning->ReturnToFryer();
-    else {
+    if (auto* returning = dynamic_cast<FryerBasket*>(&item)) {
+        returning->DockAt(*this);
+        SoundManager::PlaySFX(returning->HasCoral() ? "fry_in" : "flip", 0.8f, 0.06f);
+    } else {
+        SoundManager::PlaySFX("fry_in", 0.8f, 0.06f);
         basket->LoadCoral(item.GetSharedModel(), static_cast<const CoralPickup&>(item).GetType());
         item.Destroy();
     }
@@ -234,11 +257,13 @@ inline bool Fryer::ReceiveItem(Player& player, PickupObject& item) {
 inline const Ingredient* FryerBasket::GetFryingIngredient() const {
     return coral && home && home->GetBasket() == this && home->HasOil() ? &coral->ingredient : nullptr;
 }
+inline bool Fryer::IsFrying() const { return basket && basket->HasCoral(); }
 inline void Fryer::Update(float deltaTime) {
     if (basket) basket->Cook(deltaTime);
 }
 inline void Fryer::OnObjectRemoving(const InteractableObject* object) {
     if (basket == object) basket = nullptr;
+    if (partner == object) partner = nullptr;
 }
 
 class FryerValve : public InteractableObject {

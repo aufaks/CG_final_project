@@ -258,7 +258,7 @@ int main() {
         interactions.Clear(player);
     }
 
-    // 영업 표지판은 안쪽에서 열고, 마감 시각에 자동으로 닫힌다.
+    // 영업 표지판은 안쪽에서 열고, 영업 중에 다시 뒤집으면 일찍 마감한다. 마감 시각에도 자동으로 닫힌다.
     {
         DayManager day;
         Player player;
@@ -286,15 +286,21 @@ int main() {
         day.Update(30);
         assert(day.GetClockText() == "AM 10:00");
 
+        pressE(); // 영업 중에 다시 뒤집으면 일찍 마감: 시계가 멈추고 그날은 다시 열 수 없다
+        assert(!day.IsOpen() && day.IsFinished() && signPtr->GetMatrix() == glm::mat4(1.0f));
+        day.Update(60);
+        assert(day.GetClockText() == "AM 10:00");
         pressE();
-        assert(day.IsOpen() && signPtr->GetMatrix()[2].z < -0.99f);
-        assert(interactions.Focused() == nullptr);
+        assert(!day.IsOpen() && interactions.Focused() == nullptr);
         day.Open();
-        day.Update(DayManager::kShiftSeconds - 30.0);
+        assert(!day.IsOpen());
+    }
+    {
+        DayManager day;
+        day.Open();
+        day.Update(DayManager::kShiftSeconds);
         assert(!day.IsOpen() && day.IsFinished() && day.GetClockText() == "PM 09:00");
-        assert(signPtr->GetMatrix() == glm::mat4(1.0f));
-
-        pressE();
+        day.Open();
         day.Update(60);
         assert(!day.IsOpen() && day.GetClockText() == "PM 09:00");
     }
